@@ -1,0 +1,7 @@
+.env
+dados/
+frigate/media/
+frigate/config/*.db
+frigate/config/model_cache/
+ferramentas/saida/
+__pycache__/

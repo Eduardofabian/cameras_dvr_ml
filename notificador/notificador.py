@@ -1,0 +1,287 @@
+"""Notificador: escuta eventos do Frigate (MQTT) e manda alerta no Telegram.
+
+Fluxo:
+  frigate/events (new/update) -> pessoa na zona 'portao' ou carro na zona 'rua'
+  -> dentro da janela de horário? -> cooldown ok? -> (opcional) filtro de amarelo
+  -> salva captura em dados/bronze/capturas -> Telegram (se NOTIFICAR=true)
+
+Alerta sai no INÍCIO do evento (enquanto a pessoa ainda está no portão), não no fim.
+"""
+import json
+import logging
+import threading
+import time
+from datetime import datetime
+
+import cv2
+import numpy as np
+import paho.mqtt.client as mqtt
+import requests
+
+import config as C
+from cor import caixa_tronco, eh_infravermelho, proporcao_amarelo, proporcao_azul, recortar
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+log = logging.getLogger("notificador")
+
+_trava = threading.Lock()
+_notificados: set[str] = set()
+_tentativas: dict[str, int] = {}
+_ultimo_alerta: dict[str, float] = {"person": 0.0, "car": 0.0}
+_tamanho_detect: tuple[int, int] | None = None  # (largura, altura) do detect no Frigate
+
+
+# ---------------------------------------------------------------- utilidades
+def dentro_horario(agora: datetime | None = None) -> bool:
+    agora = agora or datetime.now()
+    return C.HORA_INICIO <= agora.hour < C.HORA_FIM
+
+
+def tamanho_detect() -> tuple[int, int] | None:
+    """Lê do Frigate a resolução de detecção (as caixas do MQTT vêm nessa escala)."""
+    global _tamanho_detect
+    if _tamanho_detect:
+        return _tamanho_detect
+    try:
+        cfg = requests.get(f"{C.FRIGATE_URL}/api/config", timeout=5).json()
+        det = cfg["cameras"][C.CAMERA]["detect"]
+        if det.get("width") and det.get("height"):
+            _tamanho_detect = (int(det["width"]), int(det["height"]))
+            log.info("Resolução de detecção: %sx%s", *_tamanho_detect)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Não consegui ler /api/config do Frigate: %s", e)
+    return _tamanho_detect
+
+
+def baixar_frame() -> np.ndarray | None:
+    try:
+        r = requests.get(f"{C.FRIGATE_URL}/api/{C.CAMERA}/latest.jpg", timeout=5)
+        r.raise_for_status()
+        return cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_COLOR)
+    except Exception as e:  # noqa: BLE001
+        log.error("Falha ao baixar frame: %s", e)
+        return None
+
+
+def escalar_caixa(caixa, frame: np.ndarray, detect: tuple[int, int] | None):
+    x1, y1, x2, y2 = caixa
+    if not detect:
+        return int(x1), int(y1), int(x2), int(y2)
+    sx = frame.shape[1] / detect[0]
+    sy = frame.shape[0] / detect[1]
+    return int(x1 * sx), int(y1 * sy), int(x2 * sx), int(y2 * sy)
+
+
+# ---------------------------------------------------------------- decisão
+def analisar(label: str, frame: np.ndarray, caixa) -> dict:
+    """Retorna {'modo': 'desligado'|'ir'|'cor', 'amarelo': float|None, 'correios': bool|None}."""
+    if not C.FILTRO_COR:
+        return {"modo": "desligado", "amarelo": None, "azul": None, "correios": None}
+    if eh_infravermelho(frame, C.IR_SAT_MAX):
+        return {"modo": "ir", "amarelo": None, "azul": None, "correios": None}
+
+    if label == "person":
+        regiao = recortar(frame, caixa_tronco(caixa, C.TRONCO_TOPO, C.TRONCO_BASE))
+        amarelo = proporcao_amarelo(regiao, C.H_MIN, C.H_MAX, C.S_MIN, C.V_MIN)
+        azul = proporcao_azul(regiao)
+        correios = amarelo >= C.LIMIAR_PESSOA_AMARELO and azul >= C.LIMIAR_PESSOA_AZUL
+        return {"modo": "cor", "amarelo": round(amarelo, 3), "azul": round(azul, 3), "correios": correios}
+
+    amarelo = proporcao_amarelo(recortar(frame, caixa), C.H_MIN, C.H_MAX, C.S_MIN, C.V_MIN)
+    return {"modo": "cor", "amarelo": round(amarelo, 3), "azul": None, "correios": amarelo >= C.LIMIAR_CARRO}
+
+
+def decidir_mensagem(label: str, analise: dict) -> str | None:
+    """Texto do alerta, ou None se não deve notificar."""
+    modo, correios, amarelo = analise["modo"], analise["correios"], analise["amarelo"]
+
+    if label == "person":
+        if modo == "cor" and correios:
+            return f"🟡 Provável CORREIOS no portão (amarelo {amarelo:.0%})"
+        if modo == "cor" and C.APENAS_CORREIOS:
+            return None
+        if modo == "ir":
+            return "🚶 Pessoa no portão (câmera sem cor, não dá pra saber se é Correios)"
+        return "🚶 Pessoa no portão"
+
+    if label == "car":
+        if not (C.ALERTA_CARRO and modo == "cor" and correios):
+            return None
+        return f"🚐 Carro AMARELO parado na frente (amarelo {amarelo:.0%}) — Correios chegando?"
+
+    return None
+
+
+def zona_alvo(label: str) -> str | None:
+    return {"person": C.ZONA_PESSOA, "car": C.ZONA_CARRO}.get(label)
+
+
+# ---------------------------------------------------------------- saída
+def salvar_captura(evento_id: str, label: str, frame: np.ndarray, caixa, analise: dict, msg: str | None):
+    agora = datetime.now()
+    pasta = C.DIR_CAPTURAS / agora.strftime("%Y-%m-%d")
+    pasta.mkdir(parents=True, exist_ok=True)
+    base = f"{agora:%H%M%S}_{label}_{evento_id.split('-')[-1]}"
+    cv2.imwrite(str(pasta / f"{base}_frame.jpg"), frame)
+    cv2.imwrite(str(pasta / f"{base}_recorte.jpg"), recortar(frame, caixa))
+    linha = {
+        "ts": agora.isoformat(timespec="seconds"),
+        "evento_id": evento_id,
+        "label": label,
+        "caixa": list(caixa),
+        **analise,
+        "mensagem": msg,
+        "notificado": bool(msg and C.NOTIFICAR),
+        "arquivo": base,
+    }
+    with open(C.DIR_CAPTURAS / "capturas.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps(linha, ensure_ascii=False) + "\n")
+
+
+def enviar_telegram(frame: np.ndarray, caixa, legenda: str):
+    anotado = frame.copy()
+    cv2.rectangle(anotado, caixa[:2], caixa[2:], (0, 0, 255), 2)
+    ok, jpg = cv2.imencode(".jpg", anotado, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    if not ok:
+        log.error("Falha ao codificar JPEG")
+        return
+    if not C.NOTIFICAR:
+        log.info("[SIMULAÇÃO, NOTIFICAR=false] %s", legenda)
+        return
+    try:
+        r = requests.post(
+            f"https://api.telegram.org/bot{C.TELEGRAM_TOKEN}/sendPhoto",
+            data={"chat_id": C.TELEGRAM_CHAT_ID, "caption": legenda},
+            files={"photo": ("portao.jpg", jpg.tobytes(), "image/jpeg")},
+            timeout=15,
+        )
+        if r.ok:
+            log.info("Telegram enviado: %s", legenda)
+        else:
+            log.error("Telegram respondeu %s: %s", r.status_code, r.text[:200])
+    except Exception as e:  # noqa: BLE001
+        log.error("Falha no Telegram: %s", e)
+
+
+# ---------------------------------------------------------------- processamento
+def processar(depois: dict):
+    evento_id, label = depois["id"], depois["label"]
+
+    with _trava:
+        if evento_id in _notificados:
+            return
+        if _tentativas.get(evento_id, 0) >= C.MAX_TENTATIVAS_POR_EVENTO:
+            return
+        if time.time() - _ultimo_alerta.get(label, 0) < C.COOLDOWN_SEGUNDOS:
+            return
+        _tentativas[evento_id] = _tentativas.get(evento_id, 0) + 1
+
+    frame = baixar_frame()
+    if frame is None:
+        return
+    caixa = escalar_caixa(depois["box"], frame, tamanho_detect())
+    analise = analisar(label, frame, caixa)
+    msg = decidir_mensagem(label, analise)
+    log.info("Evento %s (%s) analise=%s -> %s", evento_id, label, analise, msg or "ignorado")
+
+    salvar_captura(evento_id, label, frame, caixa, analise, msg)
+    if not msg:
+        return
+
+    with _trava:
+        # recheca o cooldown: outro evento pode ter alertado enquanto este baixava o frame
+        if evento_id in _notificados or time.time() - _ultimo_alerta.get(label, 0) < C.COOLDOWN_SEGUNDOS:
+            return
+        _notificados.add(evento_id)
+        _ultimo_alerta[label] = time.time()
+    enviar_telegram(frame, caixa, f"{msg}\n{datetime.now():%H:%M:%S}")
+
+
+def deve_processar(payload: dict) -> dict | None:
+    """Filtro rápido (sem rede). Retorna o 'after' se o evento interessa."""
+    if payload.get("type") not in ("new", "update"):
+        return None
+    depois = payload.get("after") or {}
+    if depois.get("camera") != C.CAMERA or depois.get("false_positive"):
+        return None
+    zona = zona_alvo(depois.get("label", ""))
+    if not zona or zona not in (depois.get("current_zones") or []):
+        return None
+    if not dentro_horario():
+        return None
+    return depois
+
+
+# ---------------------------------------------------------------- MQTT
+def ao_conectar(cliente, _userdata, _flags, reason_code, _props):
+    log.info("MQTT conectado (%s). Assinando frigate/events", reason_code)
+    cliente.subscribe("frigate/events")
+    ajustar_deteccao(cliente, forcar=True)
+
+
+def ao_receber(_cliente, _userdata, msg):
+    try:
+        payload = json.loads(msg.payload)
+    except json.JSONDecodeError:
+        return
+    depois = deve_processar(payload)
+    if depois:
+        threading.Thread(target=processar, args=(depois,), daemon=True).start()
+
+
+_estado_deteccao: bool | None = None
+
+
+def ajustar_deteccao(cliente, forcar: bool = False):
+    """Liga/desliga a detecção do Frigate conforme a janela de horário."""
+    global _estado_deteccao
+    if not C.DESLIGAR_FORA_HORARIO:
+        return
+    desejado = dentro_horario()
+    if forcar or desejado != _estado_deteccao:
+        cliente.publish(f"frigate/{C.CAMERA}/detect/set", "ON" if desejado else "OFF")
+        log.info("Detecção do Frigate -> %s", "ON" if desejado else "OFF")
+        _estado_deteccao = desejado
+
+
+def loop_agenda(cliente):
+    while True:
+        time.sleep(60)
+        try:
+            ajustar_deteccao(cliente)
+        except Exception as e:  # noqa: BLE001
+            log.error("Erro na agenda: %s", e)
+
+
+def main():
+    log.info(
+        "Iniciando | NOTIFICAR=%s FILTRO_COR=%s APENAS_CORREIOS=%s ALERTA_CARRO=%s janela=%02d-%02dh",
+        C.NOTIFICAR, C.FILTRO_COR, C.APENAS_CORREIOS, C.ALERTA_CARRO, C.HORA_INICIO, C.HORA_FIM,
+    )
+    if C.NOTIFICAR and not (C.TELEGRAM_TOKEN and C.TELEGRAM_CHAT_ID):
+        log.error("NOTIFICAR=true mas TELEGRAM_TOKEN/TELEGRAM_CHAT_ID vazios no .env")
+    C.DIR_CAPTURAS.mkdir(parents=True, exist_ok=True)
+
+    cliente = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="notificador-portao")
+    cliente.on_connect = ao_conectar
+    cliente.on_message = ao_receber
+    cliente.reconnect_delay_set(min_delay=2, max_delay=30)
+
+    while True:
+        try:
+            cliente.connect(C.MQTT_HOST, C.MQTT_PORT, keepalive=60)
+            break
+        except OSError as e:
+            log.warning("MQTT indisponível (%s), tentando de novo em 5s", e)
+            time.sleep(5)
+
+    threading.Thread(target=loop_agenda, args=(cliente,), daemon=True).start()
+    cliente.loop_forever(retry_first_connection=True)
+
+
+if __name__ == "__main__":
+    main()

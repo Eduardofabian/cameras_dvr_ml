@@ -1,0 +1,75 @@
+# Frigate — câmera do portão (DVR Intelbras via RTSP)
+# Credenciais vêm do .env (variáveis FRIGATE_*). Não coloque senha aqui.
+
+mqtt:
+  enabled: true
+  host: mosquitto
+  port: 1883
+
+detectors:
+  cpu1:
+    type: cpu
+    num_threads: 3
+
+ui:
+  timezone: America/Sao_Paulo
+
+cameras:
+  frente:
+    ffmpeg:
+      inputs:
+        # subtype=1 = substream (resolução menor). Basta pra detecção e pesa menos.
+        - path: "rtsp://{FRIGATE_RTSP_USER}:{FRIGATE_RTSP_PASSWORD}@{FRIGATE_DVR_IP}:554/cam/realmonitor?channel={FRIGATE_CANAL}&subtype=1"
+          roles:
+            - detect
+            - record
+    detect:
+      enabled: true
+      fps: 5
+      # width/height omitidos = resolução nativa do substream
+
+    objects:
+      track:
+        - person
+        - car
+      filters:
+        person:
+          min_score: 0.5
+          threshold: 0.7
+        car:
+          min_score: 0.5
+          threshold: 0.7
+
+    # COORDENADAS PROVISÓRIAS (0-1, relativas à imagem).
+    # Redesenhe as duas zonas na UI: http://localhost:5000 -> Settings -> Masks / Zones
+    # Os nomes "portao" e "rua" são usados pelo notificador. Se mudar aqui, mude no .env/config.py.
+    zones:
+      portao:
+        coordinates: 0.30,1.0,0.30,0.55,0.70,0.55,0.70,1.0
+        # pessoa precisa ficar 3s na zona (ignora quem só passa na calçada)
+        loitering_time: 3
+        objects:
+          - person
+      rua:
+        coordinates: 0.0,0.55,0.0,0.30,1.0,0.30,1.0,0.55
+        # carro precisa ficar 4s na zona (ignora carro passando)
+        loitering_time: 4
+        objects:
+          - car
+
+    snapshots:
+      enabled: true
+      bounding_box: true
+      retain:
+        default: 30
+
+    record:
+      enabled: true
+      retain:
+        days: 0
+      alerts:
+        retain:
+          days: 7
+      detections:
+        retain:
+          days: 3
