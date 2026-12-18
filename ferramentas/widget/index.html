@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Monitor PC</title>
+<style>
+  :root { --fundo:#0f1115; --cartao:#171a21; --linha:#262a33; --texto:#e6e8ee; --fraco:#8a90a0;
+          --ok:#3ecf8e; --alerta:#f5b84b; --perigo:#f2555a; --acento:#7aa2ff; --roxo:#c08bff; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--fundo); color:var(--texto); font:13px/1.35 "Segoe UI", system-ui, sans-serif;
+         padding:12px; user-select:none; -webkit-font-smoothing:auto; }
+  header { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:10px; }
+  h1 { font-size:14px; font-weight:600; letter-spacing:.3px; }
+  .fraco { color:var(--fraco); font-size:12px; }
+  section { background:var(--cartao); border:1px solid var(--linha); border-radius:10px; padding:10px 12px; margin-bottom:10px; }
+  h2 { font-size:11px; font-weight:600; color:var(--fraco); text-transform:uppercase; letter-spacing:.8px; margin-bottom:8px; }
+  .medidor { display:grid; grid-template-columns:44px 1fr 54px; align-items:center; gap:8px; margin:5px 0; }
+  .medidor b { font-weight:600; font-size:12px; }
+  .barra { height:8px; background:var(--linha); border-radius:4px; overflow:hidden; }
+  .barra i { display:block; height:100%; width:0; border-radius:4px; transition:width .6s ease, background .6s; }
+  .valor { text-align:right; font-variant-numeric:tabular-nums; }
+  .detalhe { color:var(--fraco); font-size:11px; margin:-2px 0 4px 52px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  td { padding:3px 0; }
+  td.n { text-align:right; color:var(--fraco); width:62px; }
+  td.mini { width:70px; padding-left:8px; }
+  td.mini .barra { height:5px; }
+  .pilula { display:inline-block; padding:1px 8px; border-radius:999px; font-size:11px; font-weight:600; }
+  .pilula.ok { background:#163a2b; color:var(--ok); } .pilula.mal { background:#3d1a1c; color:var(--perigo); }
+  .pilula.neutro { background:var(--linha); color:var(--fraco); }
+  .linha { display:flex; justify-content:space-between; align-items:center; margin:4px 0; }
+  #treino .barra i { background:var(--roxo); }
+  .erro { color:var(--perigo); font-weight:600; }
+</style>
+</head>
+<body>
+<header><h1>Monitor PC</h1><span class="fraco" id="hora">conectando…</span></header>
+
+<section>
+  <h2>Sistema <span id="energia" class="fraco" style="float:right;text-transform:none;letter-spacing:0"></span></h2>
+  <div id="medidores"></div>
+</section>
+
+<section><h2>Programas</h2><table id="programas"></table></section>
+
+<section>
+  <h2>Portão / Docker</h2>
+  <div class="linha"><span>Frigate</span><span id="frigate"></span></div>
+  <table id="containers"></table>
+</section>
+
+<section id="treino" hidden>
+  <h2>Treino do modelo carteiro</h2>
+  <div class="linha"><span id="epoca"></span><span class="fraco" id="metricas"></span></div>
+  <div class="barra"><i id="progresso"></i></div>
+</section>
+
+<script>
+const $ = id => document.getElementById(id);
+const cor = p => p >= 90 ? 'var(--perigo)' : p >= 70 ? 'var(--alerta)' : 'var(--ok)';
+const pct = v => `${v.toFixed(0)}%`;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function medidor(rotulo, p, texto, detalhe) {
+  return `<div class="medidor"><b>${rotulo}</b><div class="barra"><i style="width:${Math.min(p,100)}%;background:${cor(p)}"></i></div>
+          <span class="valor">${texto}</span></div>${detalhe ? `<div class="detalhe">${esc(detalhe)}</div>` : ''}`;
+}
+
+function desenhar(e) {
+  if (!e.ram) return;  // servidor acabou de subir, ainda sem a 1ª coleta
+  $('hora').textContent = `atualizado ${e.hora}`;
+  $('energia').textContent = e.bateria ? `${e.bateria.tomada ? '🔌 tomada' : '🔋 bateria'} ${Math.round(e.bateria.pct)}%` : '';
+
+  let m = medidor('CPU', e.cpu, pct(e.cpu), `${e.nucleos} núcleos`)
+        + medidor('RAM', e.ram.pct, pct(e.ram.pct), `${e.ram.usado.toFixed(1)} de ${e.ram.total.toFixed(1)} GB`);
+  if (e.gpu) {
+    const v = e.gpu.vram / e.gpu.vram_total * 100, t = e.gpu.temp;
+    m += medidor('GPU', e.gpu.uso, pct(e.gpu.uso), e.gpu.nome.replace('NVIDIA GeForce ', ''))
+       + medidor('VRAM', v, pct(v), `${(e.gpu.vram/1024).toFixed(1)} de ${(e.gpu.vram_total/1024).toFixed(1)} GB`)
+       + medidor('Temp', t, `${t.toFixed(0)}°C`, t >= 85 ? 'quente: levante o notebook para ventilar' : '');
+  }
+  $('medidores').innerHTML = m;
+
+  const maxRam = Math.max(...e.programas.map(p => p.ram), 1);
+  $('programas').innerHTML = e.programas.map(p =>
+    `<tr><td>${esc(p.grupo)}</td><td class="n">${p.cpu.toFixed(1)}%</td><td class="n">${p.ram.toFixed(1)} GB</td>
+     <td class="mini"><div class="barra"><i style="width:${p.ram/maxRam*100}%;background:var(--acento)"></i></div></td></tr>`).join('');
+
+  const f = e.frigate;
+  $('frigate').innerHTML = !f ? '<span class="pilula mal">fora do ar</span>'
+    : `<span class="fraco">${f.fps} fps · </span><span class="pilula ${f.ligada ? 'ok' : 'neutro'}">detecção ${f.ligada ? 'ligada' : 'desligada'}</span>`;
+  $('containers').innerHTML = e.docker_ok === false ? '<tr><td class="erro">Docker parado!</td></tr>'
+    : (e.containers || []).map(c => `<tr><td>${esc(c.nome)}</td><td class="n">${esc(c.cpu)}</td><td class="n">${esc(c.ram)}</td></tr>`).join('');
+
+  const t = e.treino;
+  $('treino').hidden = !t;
+  if (t) {
+    $('epoca').textContent = `época ${t.epoca}/80`;
+    $('metricas').textContent = `mAP50 ${(t.mAP50*100).toFixed(1)}% · P ${(t.precisao*100).toFixed(0)}% · R ${(t.recall*100).toFixed(0)}%`;
+    $('progresso').style.width = `${t.epoca/80*100}%`;
+  }
+}
+
+async function atualizar() {
+  try { desenhar(await (await fetch('/api')).json()); }
+  catch { $('hora').innerHTML = '<span class="erro">servidor parado</span>'; }
+}
+atualizar(); setInterval(atualizar, 2000);
+</script>
+</body>
+</html>

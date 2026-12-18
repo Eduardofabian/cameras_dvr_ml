@@ -1,0 +1,147 @@
+"""Widget do PC: servidor local (só 127.0.0.1) que junta CPU, RAM, GPU, programas, Docker, Frigate e o treino
+num JSON e serve o painel (index.html). Abrir: ferramentas/widget/abrir_widget.ps1 (atalho "Monitor PC").
+Requer: pip install psutil
+"""
+import csv
+import json
+import subprocess
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import psutil
+
+PORTA = 8765
+AQUI = Path(__file__).parent
+CSV_TREINO = AQUI.parent.parent / "modelo" / "runs" / "carteiro" / "results.csv"
+SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+# processo -> grupo (prefixo do nome, minúsculo). O resto vira "Outros".
+GRUPOS = {
+    "Docker / WSL": ("vmmem", "com.docker", "docker desktop", "wslservice", "wslhost", "wsl"),
+    "VS Code": ("code",),
+    "Chrome": ("chrome",),
+    "Edge": ("msedge",),
+    "CS2 / Steam": ("cs2", "steam"),
+    "Discord": ("discord",),
+    "Claude": ("claude",),
+    "Spotify": ("spotify",),
+    "Telegram": ("telegram",),
+}
+
+estado: dict = {}
+_trava = threading.Lock()
+
+
+def grupo(nome: str) -> str:
+    nome = nome.lower()
+    return next((g for g, prefixos in GRUPOS.items() if nome.startswith(prefixos)), "Outros")
+
+
+def rodar(*cmd: str) -> str:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=15, creationflags=SEM_JANELA).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def coletar_rapido(processos: dict):
+    """CPU/RAM total e por programa (a cada 2 s). cpu_percent por processo precisa do objeto da rodada anterior."""
+    nucleos = psutil.cpu_count()
+    uso: dict[str, dict] = {}
+    vivos = set()
+    for p in psutil.process_iter(["name"]):
+        if p.pid == 0:  # "System Idle Process": o % dele é CPU livre, não uso
+            continue
+        vivos.add(p.pid)
+        proc = processos.setdefault(p.pid, p)
+        try:
+            g = grupo(proc.info.get("name") or p.name())
+            item = uso.setdefault(g, {"grupo": g, "cpu": 0.0, "ram": 0.0})
+            item["cpu"] += proc.cpu_percent(None) / nucleos
+            item["ram"] += proc.memory_info().rss / 2**30
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+    for pid in set(processos) - vivos:
+        del processos[pid]
+
+    ram = psutil.virtual_memory()
+    bat = psutil.sensors_battery()
+    with _trava:
+        estado.update(
+            hora=time.strftime("%H:%M:%S"),
+            cpu=psutil.cpu_percent(None),
+            nucleos=nucleos,
+            ram={"usado": (ram.total - ram.available) / 2**30, "total": ram.total / 2**30, "pct": ram.percent},
+            bateria=None if bat is None else {"pct": bat.percent, "tomada": bat.power_plugged},
+            programas=sorted(uso.values(), key=lambda x: -x["ram"])[:9],
+        )
+
+
+def coletar_lento():
+    """GPU, Docker, Frigate e treino (a cada 5 s; docker stats leva ~2 s)."""
+    gpu = None
+    linha = rodar("nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
+                  "--format=csv,noheader,nounits").strip()
+    if linha:
+        nome, util, usada, total, temp = [x.strip() for x in linha.split(",")]
+        gpu = {"nome": nome, "uso": float(util), "vram": float(usada), "vram_total": float(total), "temp": float(temp)}
+
+    saida = rodar("docker", "stats", "--no-stream", "--format", "{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}")
+    containers = []
+    for l in saida.splitlines():
+        nome, cpu, mem = l.split("|")
+        containers.append({"nome": nome, "cpu": cpu, "ram": mem.split(" / ")[0]})
+
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:5000/api/stats", timeout=2) as r:
+            f = json.load(r)["cameras"]["frente"]
+        frigate = {"fps": f["camera_fps"], "deteccao_fps": f["detection_fps"], "ligada": f["detection_enabled"]}
+    except Exception:  # noqa: BLE001
+        frigate = None
+
+    treino = None
+    if CSV_TREINO.exists() and any(c["nome"] == "treino-carteiro" for c in containers):
+        with open(CSV_TREINO, encoding="utf-8") as fh:
+            u = list(csv.DictReader(fh))[-1]
+        u = {k.strip(): v for k, v in u.items()}
+        treino = {"epoca": int(float(u["epoch"])), "mAP50": float(u["metrics/mAP50(B)"]),
+                  "precisao": float(u["metrics/precision(B)"]), "recall": float(u["metrics/recall(B)"])}
+
+    with _trava:
+        estado.update(gpu=gpu, docker_ok=bool(saida) or rodar("docker", "info", "--format", "ok").strip() == "ok",
+                      containers=containers, frigate=frigate, treino=treino)
+
+
+def laco(funcao, intervalo, *args):
+    while True:
+        try:
+            funcao(*args)
+        except Exception as e:  # noqa: BLE001
+            print("erro na coleta:", e)
+        time.sleep(intervalo)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith("/api"):
+            with _trava:
+                corpo, tipo = json.dumps(estado).encode(), "application/json"
+        else:
+            corpo, tipo = (AQUI / "index.html").read_bytes(), "text/html; charset=utf-8"
+        self.send_response(200)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(corpo)
+
+    def log_message(self, *_):  # silencioso
+        pass
+
+
+if __name__ == "__main__":
+    threading.Thread(target=laco, args=(coletar_rapido, 2, {}), daemon=True).start()
+    threading.Thread(target=laco, args=(coletar_lento, 5), daemon=True).start()
+    ThreadingHTTPServer(("127.0.0.1", PORTA), Handler).serve_forever()

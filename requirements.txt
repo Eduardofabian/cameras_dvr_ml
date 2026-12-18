@@ -1,0 +1,9 @@
+# Ferramentas que rodam no Windows (fora do Docker): python -m pip install -r requirements.txt
+#   ferramentas/01_testar_rtsp.py, 02_testar_telegram.py, 03_calibrar_amarelo.py, modelo/preparar_dataset.py,
+#   ferramentas/widget/servidor.py, notificador/teste_notificador.py
+# O notificador tem o próprio notificador/requirements.txt (instalado no build do Docker).
+# O treino do modelo roda na imagem ultralytics/ultralytics (ver modelo/README.md), não precisa instalar aqui.
+opencv-python>=4.10
+numpy>=2.1
+requests>=2.32
+psutil>=7.0

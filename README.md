@@ -13,6 +13,11 @@ DVR Intelbras ──RTSP──▶ Frigate (detecção pessoa/carro + zonas)
                                       └─ Telegram (foto + legenda)
 ```
 
+![Câmera externa com as zonas: azul = rua (carro parado ≥ 10 s), laranja = calçada e portão (pessoa ≥ 3 s)](docs/img/camera_zonas.jpg)
+
+*Câmera externa (canal 4 do NVR) vista pelo Frigate: zona azul `rua` (carro parado ≥ 10 s) e zona laranja
+`portao` (calçada da casa até o portão, pessoa parada ≥ 3 s).*
+
 ## Estrutura
 
 ```
@@ -131,6 +136,18 @@ Teste com 4 fotos de carteiro e 3 de veículos dos Correios: todas passaram. Neg
 
 ## Próximos passos (só depois de semanas rodando)
 `dados/bronze/capturas` vira dataset rotulado (Correios / outros) → fine-tune YOLOv8 com classe `correios` → trocar a heurística de cor pelo modelo. Sem dados reais, não comece.
+
+## Widget "Monitor PC"
+
+Painel HTML/JS (`ferramentas/widget/`) com CPU, RAM, GPU/VRAM/temperatura, programas agrupados (Docker, VS Code,
+Chrome, CS2...), containers, status do Frigate e progresso do treino. Um servidor Python (`servidor.py`, só em
+`127.0.0.1:8765`, psutil + nvidia-smi + docker) coleta os dados e o `abrir_widget.ps1` abre o painel como
+janela de app do Edge no canto da tela. Atalho "Monitor PC" na área de trabalho.
+
+```powershell
+python -m pip install -r requirements.txt
+powershell -ExecutionPolicy Bypass -File ferramentas\widget\abrir_widget.ps1
+```
 
 ## Operação
 ```powershell
