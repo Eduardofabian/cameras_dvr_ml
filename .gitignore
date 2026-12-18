@@ -1,7 +1,9 @@
 .env
 dados/
 frigate/media/
-frigate/config/*.db
-frigate/config/model_cache/
+# Frigate gera banco, segredo JWT, backups e estado aqui: só o config.yml é versionado
+frigate/config/*
+frigate/config/.*
+!frigate/config/config.yml
 ferramentas/saida/
 __pycache__/

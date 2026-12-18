@@ -40,9 +40,11 @@ MAX_TENTATIVAS_POR_EVENTO = 3                  # quantas vezes reanalisar o mesm
 FILTRO_COR = _bool("FILTRO_COR", False)
 APENAS_CORREIOS = _bool("APENAS_CORREIOS", False)
 ALERTA_CARRO = _bool("ALERTA_CARRO", False)
-# Farda = amarelo E azul no tronco (o peito da farda é azul; só amarelo não basta)
+# Farda = (amarelo E azul no tronco: camisa com peito azul) OU muito amarelo (jaqueta de moto, toda amarela).
+# Calibrado em 1.355 carteiros vistos de câmera (dataset Roboflow frigate-brasil/correios): só "E" pegava 77%, com "OU" 98%.
 LIMIAR_PESSOA_AMARELO = _float("LIMIAR_PESSOA_AMARELO", 0.08)
 LIMIAR_PESSOA_AZUL = _float("LIMIAR_PESSOA_AZUL", 0.10)
+LIMIAR_PESSOA_SO_AMARELO = _float("LIMIAR_PESSOA_SO_AMARELO", 0.20)
 LIMIAR_CARRO = _float("LIMIAR_CARRO", 0.20)
 
 # Faixa HSV do amarelo Correios (OpenCV: H 0-179). Ajuste com ferramentas/03_calibrar_amarelo.py

@@ -110,7 +110,7 @@ Passe andando sem parar: **não** pode gerar evento (`loitering_time: 3`).
 
 ## Como o filtro de cor decide (e onde ele falha)
 
-- **Pessoa:** recorta o tronco (20%-70% da altura da caixa) e exige **amarelo ≥ 8% E azul ≥ 10%**. A farda tem o peito azul, então "só amarelo" não serve: com só amarelo e limiar de 25%, 3 de 4 fotos de referência falhavam.
+- **Pessoa:** recorta o tronco (20%-70% da altura da caixa) e exige **amarelo ≥ 20%, OU amarelo ≥ 8% E azul ≥ 10%**. A camisa tem o peito azul (pouco amarelo); a jaqueta de moto é toda amarela (quase sem azul). Medido em 1.355 carteiros vistos de câmera do dataset [Roboflow frigate-brasil/correios](https://universe.roboflow.com/frigate-brasil/correios-qvhft-9tptp): só a regra "E" pegava 77%, com o "OU" 98%.
 - **Carro:** amarelo ≥ 20% dentro da caixa do carro.
 - **Infravermelho:** se o frame não tem saturação (câmera em modo noturno), o filtro é pulado e sai o alerta genérico "câmera sem cor".
 

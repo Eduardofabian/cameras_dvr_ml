@@ -88,7 +88,9 @@ def analisar(label: str, frame: np.ndarray, caixa) -> dict:
         regiao = recortar(frame, caixa_tronco(caixa, C.TRONCO_TOPO, C.TRONCO_BASE))
         amarelo = proporcao_amarelo(regiao, C.H_MIN, C.H_MAX, C.S_MIN, C.V_MIN)
         azul = proporcao_azul(regiao)
-        correios = amarelo >= C.LIMIAR_PESSOA_AMARELO and azul >= C.LIMIAR_PESSOA_AZUL
+        correios = amarelo >= C.LIMIAR_PESSOA_SO_AMARELO or (
+            amarelo >= C.LIMIAR_PESSOA_AMARELO and azul >= C.LIMIAR_PESSOA_AZUL
+        )
         return {"modo": "cor", "amarelo": round(amarelo, 3), "azul": round(azul, 3), "correios": correios}
 
     amarelo = proporcao_amarelo(recortar(frame, caixa), C.H_MIN, C.H_MAX, C.S_MIN, C.V_MIN)
@@ -237,13 +239,17 @@ _estado_deteccao: bool | None = None
 
 
 def ajustar_deteccao(cliente, forcar: bool = False):
-    """Liga/desliga a detecção do Frigate conforme a janela de horário."""
+    """Liga/desliga a detecção do Frigate conforme a janela de horário.
+
+    Republica a cada chamada (1x/min): se o Frigate reiniciar, ele volta com a detecção
+    do config.yml e perderia o OFF enviado antes de a câmera subir.
+    """
     global _estado_deteccao
     if not C.DESLIGAR_FORA_HORARIO:
         return
     desejado = dentro_horario()
+    cliente.publish(f"frigate/{C.CAMERA}/detect/set", "ON" if desejado else "OFF")
     if forcar or desejado != _estado_deteccao:
-        cliente.publish(f"frigate/{C.CAMERA}/detect/set", "ON" if desejado else "OFF")
         log.info("Detecção do Frigate -> %s", "ON" if desejado else "OFF")
         _estado_deteccao = desejado
 
