@@ -20,6 +20,7 @@ import requests
 
 import config as C
 from cor import caixa_tronco, eh_infravermelho, proporcao_amarelo, proporcao_azul, recortar
+from modelo import score_na_pessoa
 
 logging.basicConfig(
     level=logging.INFO,
@@ -33,6 +34,7 @@ _notificados: set[str] = set()
 _tentativas: dict[str, int] = {}
 _ultimo_alerta: dict[str, float] = {"person": 0.0, "car": 0.0}
 _tamanho_detect: tuple[int, int] | None = None  # (largura, altura) do detect no Frigate
+_carros_na_rua: dict[str, float] = {}  # evento_id do carro -> quando parou na zona "rua"
 
 
 # ---------------------------------------------------------------- utilidades
@@ -78,6 +80,13 @@ def escalar_caixa(caixa, frame: np.ndarray, detect: tuple[int, int] | None):
 
 # ---------------------------------------------------------------- decisão
 def analisar(label: str, frame: np.ndarray, caixa) -> dict:
+    """Filtro de cor + (para pessoa) score do modelo de carteiro, que roda com ou sem cor (inclusive IR)."""
+    analise = analisar_cor(label, frame, caixa)
+    analise["modelo"] = score_na_pessoa(frame, caixa, C.MODELO_CARTEIRO) if label == "person" else None
+    return analise
+
+
+def analisar_cor(label: str, frame: np.ndarray, caixa) -> dict:
     """Retorna {'modo': 'desligado'|'ir'|'cor', 'amarelo': float|None, 'correios': bool|None}."""
     if not C.FILTRO_COR:
         return {"modo": "desligado", "amarelo": None, "azul": None, "correios": None}
@@ -102,20 +111,42 @@ def decidir_mensagem(label: str, analise: dict) -> str | None:
     modo, correios, amarelo = analise["modo"], analise["correios"], analise["amarelo"]
 
     if label == "person":
+        modelo = analise.get("modelo")
+        if modelo is not None and modelo >= C.LIMIAR_MODELO:
+            return f"🟡 Provável CORREIOS no portão (modelo {modelo:.0%})"
         if modo == "cor" and correios:
             return f"🟡 Provável CORREIOS no portão (amarelo {amarelo:.0%})"
-        if modo == "cor" and C.APENAS_CORREIOS:
+        if C.APENAS_CORREIOS and (modo == "cor" or modelo is not None):
             return None
         if modo == "ir":
             return "🚶 Pessoa no portão (câmera sem cor, não dá pra saber se é Correios)"
         return "🚶 Pessoa no portão"
 
     if label == "car":
-        if not (C.ALERTA_CARRO and modo == "cor" and correios):
-            return None
-        return f"🚐 Carro AMARELO parado na frente (amarelo {amarelo:.0%}) — Correios chegando?"
+        if C.ALERTA_CARRO and modo == "cor" and correios:
+            return f"🚐 Carro AMARELO parado na frente (amarelo {amarelo:.0%}) — Correios chegando?"
+        if C.ALERTA_CARRO_QUALQUER:
+            return "🚗 Carro parou na frente"
+        return None
 
     return None
+
+
+def registrar_carro(depois: dict, agora: float | None = None):
+    """Guarda quando cada carro parou na zona 'rua' (o Frigate só põe a zona depois do loitering_time)."""
+    agora = agora or time.time()
+    with _trava:
+        _carros_na_rua.setdefault(depois["id"], agora)
+        for k in [k for k, t in _carros_na_rua.items() if t < agora - 3600]:
+            del _carros_na_rua[k]
+
+
+def carro_parou_recente(agora: float | None = None) -> bool:
+    """Algum carro parou na frente nos últimos JANELA_CARRO_PESSOA segundos?
+    ponytail: usa a hora em que o carro PAROU, então carro de vizinho estacionado há horas não conta."""
+    agora = agora or time.time()
+    with _trava:
+        return any(agora - t <= C.JANELA_CARRO_PESSOA for t in _carros_na_rua.values())
 
 
 def zona_alvo(label: str) -> str | None:
@@ -188,6 +219,8 @@ def processar(depois: dict):
     caixa = escalar_caixa(depois["box"], frame, tamanho_detect())
     analise = analisar(label, frame, caixa)
     msg = decidir_mensagem(label, analise)
+    if msg and label == "person" and carro_parou_recente():
+        msg += " (um carro parou na frente há pouco)"
     log.info("Evento %s (%s) analise=%s -> %s", evento_id, label, analise, msg or "ignorado")
 
     salvar_captura(evento_id, label, frame, caixa, analise, msg)
@@ -213,6 +246,8 @@ def deve_processar(payload: dict) -> dict | None:
     zona = zona_alvo(depois.get("label", ""))
     if not zona or zona not in (depois.get("current_zones") or []):
         return None
+    if depois.get("label") == "car":
+        registrar_carro(depois)
     if not dentro_horario():
         return None
     return depois

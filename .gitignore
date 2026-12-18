@@ -6,4 +6,6 @@ frigate/config/*
 frigate/config/.*
 !frigate/config/config.yml
 ferramentas/saida/
+modelo/runs/
+modelo/*.pt
 __pycache__/

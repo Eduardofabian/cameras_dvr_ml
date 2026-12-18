@@ -1,0 +1,7 @@
+# Carteiros (Roboflow frigate-brasil/correios, CC0) + negativos sem rótulo (ver preparar_dataset.py).
+# Pasta datasets/ montada em /datasets no container de treino. Treino: ver modelo/README.md
+path: /datasets/combinado
+train: train.txt
+val: valid.txt
+names:
+  0: carteiro

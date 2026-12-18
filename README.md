@@ -39,6 +39,13 @@ dados/bronze/capturas/      toda detecção: frame + recorte + capturas.jsonl (d
 | `FILTRO_COR` | `false` | Liga a análise de cor (fase 2) |
 | `APENAS_CORREIOS` | `false` | Com cor ligada: só alerta pessoa que passar no filtro de farda |
 | `ALERTA_CARRO` | `false` | Alerta de carro amarelo parado na zona "rua" (exige FILTRO_COR) |
+| `ALERTA_CARRO_QUALQUER` | `false` | Alerta para qualquer carro parado ≥ 10 s na zona "rua" |
+| `JANELA_CARRO_PESSOA` | 120 | Pessoa no portão até N s depois de um carro parar → "um carro parou na frente há pouco" |
+| `LIMIAR_MODELO` | 0.5 | Score mínimo do modelo YOLOv8 `carteiro` (`modelo/carteiro.onnx`) para "Provável CORREIOS" |
+
+**Modelo de carteiro:** YOLOv8n treinado com 5 datasets públicos (carteiros + negativos), roda via OpenCV
+sem PyTorch. Receita e créditos em [modelo/README.md](modelo/README.md). História completa do projeto em
+[docs/RESUMO_PROJETO.md](docs/RESUMO_PROJETO.md).
 
 ---
 

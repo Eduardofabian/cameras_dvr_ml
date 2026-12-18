@@ -44,6 +44,7 @@ services:
       - FRIGATE_URL=http://frigate:5000
     volumes:
       - ./dados:/app/dados
+      - ./modelo:/app/modelo:ro   # carteiro.onnx (treinado em modelo/); trocar o arquivo + restart, sem rebuild
     depends_on:
       - mosquitto
       - frigate

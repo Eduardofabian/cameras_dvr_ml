@@ -9,7 +9,8 @@ mqtt:
 detectors:
   cpu1:
     type: cpu
-    num_threads: 3
+    # 1 thread basta pra 1 câmera a 5 fps; com 3 o Frigate comia ~3 núcleos e travava jogo/PC
+    num_threads: 1
 
 ui:
   timezone: America/Sao_Paulo
@@ -46,8 +47,8 @@ cameras:
     # Os nomes "portao" e "rua" são usados pelo notificador. Se mudar aqui, mude no .env/config.py.
     zones:
       portao:
-        # calçada entre o poste e a grade da casa
-        coordinates: 0.47,1.0,0.52,0.35,0.74,0.35,0.71,1.0
+        # calçada inteira da casa (meio-fio até a grade/portão), de cima a baixo da imagem
+        coordinates: 0.46,1.0,0.65,0.0,0.77,0.0,0.73,1.0
         # pessoa precisa ficar 3s na zona (ignora quem só passa na calçada)
         loitering_time: 3
         objects:
@@ -55,8 +56,9 @@ cameras:
       rua:
         # asfalto à esquerda do poste
         coordinates: 0.0,0.85,0.0,0.25,0.28,0.0,0.64,0.0,0.46,0.60,0.30,0.85
-        # carro precisa ficar 4s na zona (ignora carro passando)
-        loitering_time: 4
+        # carro precisa ficar 10s na zona: com 4s uma picape passando devagar (7s na zona) virou alerta
+        # e a foto saiu vazia. Carro que estaciona fica bem mais que isso.
+        loitering_time: 10
         objects:
           - car
 
