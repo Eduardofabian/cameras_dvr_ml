@@ -22,8 +22,11 @@ import cv2
 BASE = Path(sys.argv[1]).resolve()
 CAMERA = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else None
 SAIDA = BASE / "combinado"
-NEGATIVOS = {"doorbell": 800, "parcel": 250, "pessoa_caixas": 140, "touch": 450}  # máx. de imagens de treino
+# máx. de imagens de treino por fonte (validação = máx // 5)
+# construction-ppe (Ultralytics, CC BY 4.0): operários com colete refletivo/capacete = farda que NÃO é dos Correios
+NEGATIVOS = {"doorbell": 800, "parcel": 250, "pessoa_caixas": 140, "touch": 450, "construction-ppe": 800}
 POS = "correios_v2"
+EXTRA_POS = "commons_carteiros"  # fotos do Wikimedia Commons pré-rotuladas e revisadas à mão (rotular_commons.py)
 FRACAO_CINZA = 0.4
 REPETIR_CAMERA = 5
 random.seed(42)
@@ -41,9 +44,18 @@ def main():
     for split in listas:
         listas[split] += [no_container(p) for p in sorted((BASE / POS / split / "images").glob("*.jpg"))]
 
+    extra = sorted((BASE / EXTRA_POS / "images").glob("*.jpg"))
+    random.shuffle(extra)
+    corte = int(len(extra) * 0.8)
+    listas["train"] += [no_container(p) for p in extra[:corte]]
+    listas["valid"] += [no_container(p) for p in extra[corte:]]
+
     for nome, maximo in NEGATIVOS.items():
         for split, limite in (("train", maximo), ("valid", maximo // 5)):
-            imgs = sorted((BASE / nome / split / "images").glob("*"))
+            pasta = BASE / nome / split / "images"
+            if not pasta.exists():  # layout Ultralytics: images/{train,val}
+                pasta = BASE / nome / "images" / ("val" if split == "valid" else split)
+            imgs = sorted(pasta.glob("*"))
             escolhidas = random.sample(imgs, min(limite, len(imgs)))
             destino = SAIDA / "neg" / split / "images"  # sem pasta labels -> YOLO trata como fundo
             destino.mkdir(parents=True, exist_ok=True)
@@ -80,7 +92,7 @@ def main():
     for split, linhas in listas.items():
         random.shuffle(linhas)
         (SAIDA / f"{split}.txt").write_text("\n".join(linhas) + "\n", encoding="utf-8")
-        pos = sum(POS in l or "/cinza/" in l for l in linhas)
+        pos = sum(POS in l or EXTRA_POS in l or "/cinza/" in l for l in linhas)
         print(f"{split}: {len(linhas)} imagens ({pos} com carteiro, {len(linhas) - pos} negativas)")
 
 

@@ -9,3 +9,4 @@ ferramentas/saida/
 modelo/runs/
 modelo/*.pt
 __pycache__/
+modelo/*.bak

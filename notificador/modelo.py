@@ -1,5 +1,5 @@
-"""Detector de carteiro: YOLOv8n treinado no dataset Roboflow frigate-brasil/correios, rodando via OpenCV DNN
-(ONNX), sem PyTorch na imagem do notificador. Treino e métricas: modelo/README.md."""
+"""Detector de carteiro: YOLOv8 (1 classe) treinado com Correios + negativos (ver modelo/README.md), rodando via
+OpenCV DNN (ONNX), sem PyTorch na imagem do notificador. ~0,7 s por imagem na CPU, só em eventos de pessoa."""
 from pathlib import Path
 
 import cv2

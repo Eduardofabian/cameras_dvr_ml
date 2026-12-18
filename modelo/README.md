@@ -12,6 +12,20 @@ OpenCV (`notificador/modelo.py`), sem PyTorch. Se `carteiro.onnx` não existir, 
 | parcel | vicky-duyzx/parcel-detection-sakgu v2 | MIT | negativos |
 | pessoa_caixas | tablecelldetectiondiya/person-and-corrugated-boxes v4 | CC BY 4.0 | negativos |
 | touch | yolo-touch-project/touch-detection1 v3 | CC BY 4.0 | negativos |
+| construction-ppe | Ultralytics Construction-PPE (baixa sozinho pelo `construction-ppe.yaml`) | CC BY 4.0 | negativos difíceis: colete refletivo/capacete |
+| commons_carteiros | Wikimedia Commons, categorias dos Correios (`coletar_commons.py` + `rotular_commons.py` + revisão manual; créditos em `commons_correios/creditos.csv`) | CC BY / BY-SA | positivos (só 1 sobreviveu à revisão) |
+| frigate/media/clips | snapshots da PRÓPRIA câmera (carros e pessoas que não são carteiro), repetidos 5x | próprio | negativos do cenário real |
+| cinza/ | 40% dos carteiros convertidos para tons de cinza | derivado | simula o infravermelho noturno |
+
+### Versões do modelo
+
+| Versão | Base | Dados | Carteiros (val) | Falsos positivos na câmera de casa |
+|---|---|---|---|---|
+| v1 | YOLOv8n, 31 épocas | Correios + 4 negativos | 60/60 | 8/35 (carros brancos à noite) |
+| v2 | YOLOv8s, 14 épocas | + câmera de casa + cinza | 60/60 | 0/36 (otimista: 80% dessas fotos estavam no treino) |
+| v3 | parte do v2 | + Construction-PPE + Commons | ver `docs/RESUMO_PROJETO.md` | |
+
+`python modelo/avaliar_modelo.py <modelo.onnx>` refaz essa comparação.
 
 Negativos = imagens sem rótulo: entregadores de outras empresas, colete amarelo, mochila de app, papelão.
 
