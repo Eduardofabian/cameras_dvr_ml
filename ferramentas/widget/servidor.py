@@ -15,7 +15,7 @@ import psutil
 
 PORTA = 8765
 AQUI = Path(__file__).parent
-CSV_TREINO = AQUI.parent.parent / "modelo" / "runs" / "carteiro" / "results.csv"
+RUNS = AQUI.parent.parent / "modelo" / "runs"
 SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # processo -> grupo (prefixo do nome, minúsculo). O resto vira "Outros".
@@ -103,16 +103,57 @@ def coletar_lento():
         frigate = None
 
     treino = None
-    if CSV_TREINO.exists() and any(c["nome"] == "treino-carteiro" for c in containers):
-        with open(CSV_TREINO, encoding="utf-8") as fh:
-            u = list(csv.DictReader(fh))[-1]
-        u = {k.strip(): v for k, v in u.items()}
-        treino = {"epoca": int(float(u["epoch"])), "mAP50": float(u["metrics/mAP50(B)"]),
-                  "precisao": float(u["metrics/precision(B)"]), "recall": float(u["metrics/recall(B)"])}
+    csvs = sorted(RUNS.glob("*/results.csv"), key=lambda p: p.stat().st_mtime)  # o treino mais recente
+    if csvs and any(c["nome"] == "treino-carteiro" for c in containers):
+        with open(csvs[-1], encoding="utf-8") as fh:
+            linhas = list(csv.DictReader(fh))
+        args = (csvs[-1].parent / "args.yaml").read_text(encoding="utf-8")
+        total = next((int(l.split(":")[1]) for l in args.splitlines() if l.startswith("epochs:")), 0)
+        u = {k.strip(): v for k, v in linhas[-1].items()} if linhas else None
+        treino = {"nome": csvs[-1].parent.name, "total": total, "epoca": int(float(u["epoch"])) if u else 0,
+                  "mAP50": float(u["metrics/mAP50(B)"]) if u else 0, "precisao": float(u["metrics/precision(B)"]) if u else 0,
+                  "recall": float(u["metrics/recall(B)"]) if u else 0}
 
     with _trava:
         estado.update(gpu=gpu, docker_ok=bool(saida) or rodar("docker", "info", "--format", "ok").strip() == "ok",
                       containers=containers, frigate=frigate, treino=treino)
+
+
+def coletar_claude():
+    """Uso do Claude Code hoje: soma o 'usage' das respostas nos transcripts locais (~/.claude/projects/*.jsonl).
+    ponytail: relê os arquivos do dia a cada minuto; com transcripts enormes, guardar offset por arquivo."""
+    hoje = time.strftime("%Y-%m-%d")
+    inicio_dia = time.mktime(time.strptime(hoje, "%Y-%m-%d"))
+    vistos, total = set(), {"entrada": 0, "saida": 0, "cache": 0, "respostas": 0}
+    for arq in (Path.home() / ".claude" / "projects").glob("*/*.jsonl"):
+        if arq.stat().st_mtime < inicio_dia:
+            continue
+        with open(arq, encoding="utf-8", errors="ignore") as fh:
+            for linha in fh:
+                if '"usage"' not in linha:
+                    continue
+                try:
+                    reg = json.loads(linha)
+                except ValueError:
+                    continue
+                msg = reg.get("message") or {}
+                uso, mid = msg.get("usage"), msg.get("id")
+                # timestamp vem em UTC; comparar só a data é bom o bastante (erro de ~3 h perto da meia-noite)
+                if not uso or mid in vistos or not str(reg.get("timestamp", "")).startswith(hoje):
+                    continue
+                vistos.add(mid)
+                total["entrada"] += uso.get("input_tokens", 0)
+                total["saida"] += uso.get("output_tokens", 0)
+                total["cache"] += uso.get("cache_read_input_tokens", 0) + uso.get("cache_creation_input_tokens", 0)
+                total["respostas"] += 1
+    with _trava:
+        estado["claude"] = total
+
+
+def iniciar_coleta():
+    threading.Thread(target=laco, args=(coletar_rapido, 2, {}), daemon=True).start()
+    threading.Thread(target=laco, args=(coletar_lento, 5), daemon=True).start()
+    threading.Thread(target=laco, args=(coletar_claude, 60), daemon=True).start()
 
 
 def laco(funcao, intervalo, *args):
@@ -142,6 +183,5 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    threading.Thread(target=laco, args=(coletar_rapido, 2, {}), daemon=True).start()
-    threading.Thread(target=laco, args=(coletar_lento, 5), daemon=True).start()
+    iniciar_coleta()
     ThreadingHTTPServer(("127.0.0.1", PORTA), Handler).serve_forever()

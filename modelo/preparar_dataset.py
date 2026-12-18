@@ -4,18 +4,28 @@ Negativos vêm de datasets Roboflow com entregadores de outras empresas, coletes
 caixas de papelão e câmeras de porta. Os rótulos originais deles (person, box...) são DESCARTADOS:
 no nosso modelo só existe a classe 'carteiro', então ali tudo é fundo.
 
-Uso (da pasta portao-correios):  python modelo/preparar_dataset.py ../datasets
-Saída: ../datasets/combinado/{train,valid}.txt + neg/<split>/  (caminhos já no formato do container: /datasets/...)
+v2: + negativos da PRÓPRIA câmera (snapshots do Frigate: carros e pessoas que NÃO são carteiro, vistos do alto
+e à noite; repetidos REPETIR_CAMERA vezes no treino porque são poucos e são exatamente o cenário real)
++ cópias em tons de cinza de parte dos carteiros (a câmera vira infravermelho P&B à noite).
+
+Uso (da pasta portao-correios):  python modelo/preparar_dataset.py ../datasets [frigate/media/clips]
+Saída: ../datasets/combinado/{train,valid}.txt + neg/ cinza/  (caminhos já no formato do container: /datasets/...)
+ATENÇÃO: só passe a pasta da câmera se nenhuma foto dela for de carteiro (confira antes).
 """
 import random
 import shutil
 import sys
 from pathlib import Path
 
+import cv2
+
 BASE = Path(sys.argv[1]).resolve()
+CAMERA = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else None
 SAIDA = BASE / "combinado"
 NEGATIVOS = {"doorbell": 800, "parcel": 250, "pessoa_caixas": 140, "touch": 450}  # máx. de imagens de treino
 POS = "correios_v2"
+FRACAO_CINZA = 0.4
+REPETIR_CAMERA = 5
 random.seed(42)
 
 
@@ -42,10 +52,35 @@ def main():
                 shutil.copyfile(p, novo)
                 listas[split].append(no_container(novo))
 
+    # carteiros em tons de cinza (simula o infravermelho noturno); rótulo é o mesmo
+    for split in listas:
+        imgs = sorted((BASE / POS / split / "images").glob("*.jpg"))
+        destino = SAIDA / "cinza" / split
+        (destino / "images").mkdir(parents=True, exist_ok=True)
+        (destino / "labels").mkdir(parents=True, exist_ok=True)
+        for p in random.sample(imgs, int(len(imgs) * FRACAO_CINZA)):
+            cinza = cv2.cvtColor(cv2.cvtColor(cv2.imread(str(p)), cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
+            cv2.imwrite(str(destino / "images" / f"cinza_{p.name}"), cinza)
+            shutil.copyfile(BASE / POS / split / "labels" / f"{p.stem}.txt", destino / "labels" / f"cinza_{p.stem}.txt")
+            listas[split].append(no_container(destino / "images" / f"cinza_{p.name}"))
+
+    # negativos da própria câmera: 80% treino (repetidos), 20% validação
+    if CAMERA:
+        fotos = sorted(CAMERA.glob("*-clean.webp"))
+        random.shuffle(fotos)
+        corte = int(len(fotos) * 0.8)
+        for split, grupo, vezes in (("train", fotos[:corte], REPETIR_CAMERA), ("valid", fotos[corte:], 1)):
+            destino = SAIDA / "neg" / split / "images"
+            destino.mkdir(parents=True, exist_ok=True)
+            for p in grupo:
+                novo = destino / f"camera_{p.stem}.jpg"
+                cv2.imwrite(str(novo), cv2.imread(str(p)))
+                listas[split] += [no_container(novo)] * vezes
+
     for split, linhas in listas.items():
         random.shuffle(linhas)
         (SAIDA / f"{split}.txt").write_text("\n".join(linhas) + "\n", encoding="utf-8")
-        pos = sum(POS in l for l in linhas)
+        pos = sum(POS in l or "/cinza/" in l for l in linhas)
         print(f"{split}: {len(linhas)} imagens ({pos} com carteiro, {len(linhas) - pos} negativas)")
 
 

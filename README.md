@@ -142,11 +142,17 @@ Teste com 4 fotos de carteiro e 3 de veículos dos Correios: todas passaram. Neg
 Painel HTML/JS (`ferramentas/widget/`) com CPU, RAM, GPU/VRAM/temperatura, programas agrupados (Docker, VS Code,
 Chrome, CS2...), containers, status do Frigate e progresso do treino. Um servidor Python (`servidor.py`, só em
 `127.0.0.1:8765`, psutil + nvidia-smi + docker) coleta os dados e o `abrir_widget.ps1` abre o painel como
-janela de app do Edge no canto da tela. Atalho "Monitor PC" na área de trabalho.
+janela de app do Edge no canto da tela.
+
+**Widget fixo na área de trabalho** (`widget_desktop.pyw`, tkinter, sem dependência nova): janela sem borda no
+canto da tela, estilo os gadgets antigos do Windows, com a mesma coleta + uso do Claude Code no dia (lido dos
+transcripts locais em `~/.claude/projects`). Abre sozinho no login (atalho na pasta Inicializar). Arraste para
+mover; clique direito para "sempre no topo", abrir o painel web ou fechar.
 
 ```powershell
 python -m pip install -r requirements.txt
-powershell -ExecutionPolicy Bypass -File ferramentas\widget\abrir_widget.ps1
+pythonw ferramentas\widget\widget_desktop.pyw                              # widget fixo
+powershell -ExecutionPolicy Bypass -File ferramentas\widget\abrir_widget.ps1 # painel no Edge
 ```
 
 ## Operação

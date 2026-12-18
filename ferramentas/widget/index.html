@@ -95,9 +95,9 @@ function desenhar(e) {
   const t = e.treino;
   $('treino').hidden = !t;
   if (t) {
-    $('epoca').textContent = `época ${t.epoca}/80`;
+    $('epoca').textContent = `${t.nome}: época ${t.epoca}/${t.total}`;
     $('metricas').textContent = `mAP50 ${(t.mAP50*100).toFixed(1)}% · P ${(t.precisao*100).toFixed(0)}% · R ${(t.recall*100).toFixed(0)}%`;
-    $('progresso').style.width = `${t.epoca/80*100}%`;
+    $('progresso').style.width = `${t.epoca/t.total*100}%`;
   }
 }
 
