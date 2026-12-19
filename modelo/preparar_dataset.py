@@ -28,7 +28,7 @@ NEGATIVOS = {"doorbell": 800, "parcel": 250, "pessoa_caixas": 140, "touch": 450,
 POS = "correios_v2"
 EXTRA_POS = "commons_carteiros"  # fotos do Wikimedia Commons pré-rotuladas e revisadas à mão (rotular_commons.py)
 FRACAO_CINZA = 0.4
-REPETIR_CAMERA = 5
+REPETIR_CAMERA = 2  # v4: ~490 fotos da câmera (eram 43 com 5x); mais que isso abafava o resto
 random.seed(42)
 
 

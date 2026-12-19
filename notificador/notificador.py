@@ -35,6 +35,9 @@ _tentativas: dict[str, int] = {}
 _ultimo_alerta: dict[str, float] = {"person": 0.0, "car": 0.0}
 _tamanho_detect: tuple[int, int] | None = None  # (largura, altura) do detect no Frigate
 _carros_na_rua: dict[str, float] = {}  # evento_id do carro -> quando parou na zona "rua"
+_zona_desde: float | None = None  # desde quando tem gente na zona do portão (tópico frigate/portao/person)
+_adiados: set[str] = set()  # eventos de pessoa comum esperando completar o tempo parado
+_caixa_atual: dict[str, list] = {}  # evento_id da pessoa -> caixa mais recente (pra saber se andou)
 
 
 # ---------------------------------------------------------------- utilidades
@@ -149,6 +152,34 @@ def carro_parou_recente(agora: float | None = None) -> bool:
         return any(agora - t <= C.JANELA_CARRO_PESSOA for t in _carros_na_rua.values())
 
 
+def atualizar_zona(contagem: bytes, agora: float | None = None):
+    """Frigate publica quantas pessoas estão na zona (já contando o loitering_time)."""
+    global _zona_desde
+    try:
+        n = int(contagem or 0)
+    except ValueError:
+        return
+    with _trava:
+        if n <= 0:
+            _zona_desde = None
+        elif _zona_desde is None:
+            _zona_desde = agora or time.time()
+
+
+def tempo_na_zona(agora: float | None = None) -> float:
+    with _trava:
+        return 0.0 if _zona_desde is None else (agora or time.time()) - _zona_desde
+
+
+def andou(caixa_antes, caixa_agora) -> bool:
+    """Centro da caixa andou mais que a altura da pessoa? Então estava passando, não parada.
+    ponytail: régua = altura da caixa; ajuste aqui se quem para e mexe muito (procura a campainha) não avisar."""
+    x1, y1, x2, y2 = caixa_antes
+    a1, b1, a2, b2 = caixa_agora
+    dist = (((a1 + a2) - (x1 + x2)) ** 2 + ((b1 + b2) - (y1 + y2)) ** 2) ** 0.5 / 2
+    return dist > (y2 - y1)
+
+
 def zona_alvo(label: str) -> str | None:
     return {"person": C.ZONA_PESSOA, "car": C.ZONA_CARRO}.get(label)
 
@@ -201,13 +232,14 @@ def enviar_telegram(frame: np.ndarray, caixa, legenda: str):
 
 
 # ---------------------------------------------------------------- processamento
-def processar(depois: dict):
+def processar(depois: dict, forcar: bool = False):
+    """forcar=True: rechecagem agendada de pessoa comum (não gasta tentativa)."""
     evento_id, label = depois["id"], depois["label"]
 
     with _trava:
         if evento_id in _notificados:
             return
-        if _tentativas.get(evento_id, 0) >= C.MAX_TENTATIVAS_POR_EVENTO:
+        if not forcar and _tentativas.get(evento_id, 0) >= C.MAX_TENTATIVAS_POR_EVENTO:
             return
         if time.time() - _ultimo_alerta.get(label, 0) < C.COOLDOWN_SEGUNDOS:
             return
@@ -219,6 +251,23 @@ def processar(depois: dict):
     caixa = escalar_caixa(depois["box"], frame, tamanho_detect())
     analise = analisar(label, frame, caixa)
     msg = decidir_mensagem(label, analise)
+    # pessoa comum: só avisa se ficar PARADA no portão (quem passa andando na calçada não conta).
+    # Correios (modelo/cor) continua avisando na hora.
+    if msg and label == "person" and "CORREIOS" not in msg:
+        with _trava:
+            agora_caixa = _caixa_atual.get(evento_id, depois["box"])
+        if forcar and andou(depois["box"], agora_caixa):
+            log.info("Evento %s: pessoa andando pela calçada, sem alerta", evento_id)
+            return
+        falta = C.PESSOA_PARADA_SEGUNDOS - tempo_na_zona()
+        if falta > 0:
+            with _trava:
+                agendar = evento_id not in _adiados
+                _adiados.add(evento_id)
+            if agendar:  # uma rechecagem só; se a pessoa já tiver ido embora, morre aqui
+                threading.Timer(falta + 0.5, processar, args=(depois,), kwargs={"forcar": True}).start()
+            log.info("Evento %s: pessoa comum, esperando %.0fs parada", evento_id, falta)
+            return
     if msg and label == "person" and carro_parou_recente():
         msg += " (um carro parou na frente há pouco)"
     log.info("Evento %s (%s) analise=%s -> %s", evento_id, label, analise, msg or "ignorado")
@@ -248,6 +297,11 @@ def deve_processar(payload: dict) -> dict | None:
         return None
     if depois.get("label") == "car":
         registrar_carro(depois)
+    elif depois.get("box"):
+        with _trava:
+            _caixa_atual[depois["id"]] = depois["box"]
+            if len(_caixa_atual) > 500:
+                _caixa_atual.clear()
     if not dentro_horario():
         return None
     return depois
@@ -257,10 +311,14 @@ def deve_processar(payload: dict) -> dict | None:
 def ao_conectar(cliente, _userdata, _flags, reason_code, _props):
     log.info("MQTT conectado (%s). Assinando frigate/events", reason_code)
     cliente.subscribe("frigate/events")
+    cliente.subscribe(f"frigate/{C.ZONA_PESSOA}/person")
     ajustar_deteccao(cliente, forcar=True)
 
 
 def ao_receber(_cliente, _userdata, msg):
+    if msg.topic == f"frigate/{C.ZONA_PESSOA}/person":
+        atualizar_zona(msg.payload)
+        return
     try:
         payload = json.loads(msg.payload)
     except json.JSONDecodeError:

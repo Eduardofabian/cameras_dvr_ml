@@ -7,3 +7,4 @@ opencv-python>=4.10
 numpy>=2.1
 requests>=2.32
 psutil>=7.0
+paho-mqtt>=2.1  # ferramentas/alerta_portao.pyw

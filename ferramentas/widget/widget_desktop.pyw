@@ -107,7 +107,7 @@ class Widget:
             v = g["vram"] / g["vram_total"] * 100
             y = self._barra(y, "GPU", g["uso"], f"{g['uso']:.0f}%")
             y = self._barra(y, "VRAM", v, f"{v:.0f}%", f"{g['vram'] / 1024:.1f} de {g['vram_total'] / 1024:.1f} GB")
-            y = self._barra(y, "Temp", g["temp"], f"{g['temp']:.0f}°C", "quente: levante o notebook" if g["temp"] >= 85 else "")
+            y = self._barra(y, "Temp", g["temp"], f"{g['temp']:.0f}°C", "quente: GPU reduzindo velocidade, levante o notebook" if g["temp"] >= 85 else "")
 
         y += 4
         y = self._titulo(y, "Programas", "CPU      RAM")

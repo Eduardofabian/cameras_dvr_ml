@@ -35,6 +35,9 @@ HORA_FIM = _int("HORA_FIM", 19)                # exclusivo: 19 => até 18:59
 DESLIGAR_FORA_HORARIO = _bool("DESLIGAR_FORA_HORARIO", True)
 COOLDOWN_SEGUNDOS = _int("COOLDOWN_SEGUNDOS", 120)
 MAX_TENTATIVAS_POR_EVENTO = 3                  # quantas vezes reanalisar o mesmo objeto
+# Pessoa comum só vira alerta se ficar parada na zona esse tempo (+3s do loitering do Frigate = ~10s).
+# Correios avisa na hora. Calçada inteira é zona, então quem passa andando devagar não deve apitar.
+PESSOA_PARADA_SEGUNDOS = _int("PESSOA_PARADA_SEGUNDOS", 7)
 
 # ---------- Filtro de amarelo ----------
 FILTRO_COR = _bool("FILTRO_COR", False)

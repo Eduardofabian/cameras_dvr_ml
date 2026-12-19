@@ -104,7 +104,7 @@ def coletar_lento():
 
     treino = None
     csvs = sorted(RUNS.glob("*/results.csv"), key=lambda p: p.stat().st_mtime)  # o treino mais recente
-    if csvs and any(c["nome"] == "treino-carteiro" for c in containers):
+    if csvs and any(c["nome"].startswith("treino") for c in containers):
         with open(csvs[-1], encoding="utf-8") as fh:
             linhas = list(csv.DictReader(fh))
         args = (csvs[-1].parent / "args.yaml").read_text(encoding="utf-8")

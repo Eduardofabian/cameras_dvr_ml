@@ -24,6 +24,7 @@ OpenCV (`notificador/modelo.py`), sem PyTorch. Se `carteiro.onnx` não existir, 
 | v1 | YOLOv8n, 31 épocas | Correios + 4 negativos | 60/60 | 8/35 (carros brancos à noite) |
 | v2 | YOLOv8s, 14 épocas | + câmera de casa + cinza | 60/60 | 0/36 (otimista: 80% dessas fotos estavam no treino) |
 | v3 (**ativo**) | parte do v2, 87 épocas (melhor: 57) | + Construction-PPE + Commons | 60/60 | 0/43 (7 fotos novas) |
+| v4 (pronto, fora do ar) | parte do v3, 100 épocas (melhor: 83) | + 485 fotos da câmera como negativo | 441/441 (v3: 441/441) | 0/61 em fotos fora do treino (v3: 0/61) |
 
 Métricas na validação (melhor época): v2 mAP50 0,982 / mAP50-95 0,649 / recall 0,959; v3 mAP50 0,996 / mAP50-95 0,726 / recall 0,993.
 

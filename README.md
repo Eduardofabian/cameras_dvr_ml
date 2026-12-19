@@ -155,6 +155,11 @@ pythonw ferramentas\widget\widget_desktop.pyw                              # wid
 powershell -ExecutionPolicy Bypass -File ferramentas\widget\abrir_widget.ps1 # painel no Edge
 ```
 
+## Alerta no PC e ao vivo com zonas
+
+- **Ao vivo com zonas e caixas:** `http://localhost:5000/api/frente?bbox=1&zones=1&fps=5` (atalho "Portao ao vivo" na área de trabalho).
+- **Pessoa parada no portão (~10 s):** `ferramentas/alerta_portao.pyw` escuta `frigate/portao/person` no MQTT (publicado só em `127.0.0.1:1883`) e abre uma janela vermelha por cima de tudo, com foto e bipe. Liga com o Windows (atalho em Inicializar). Teste: `python ferramentas\alerta_portao.pyw --teste`.
+
 ## Operação
 ```powershell
 docker compose logs -f notificador     # acompanhar

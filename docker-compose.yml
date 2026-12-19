@@ -10,7 +10,9 @@ services:
     restart: unless-stopped
     volumes:
       - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
-    # Sem portas publicadas: só Frigate e notificador (mesma rede interna) falam com ele.
+    # Só no 127.0.0.1: o alerta de PC (ferramentas/alerta_portao.pyw) escuta daqui. Nunca abrir pra rede.
+    ports:
+      - "127.0.0.1:1883:1883"
 
   frigate:
     image: ghcr.io/blakeblackshear/frigate:stable
