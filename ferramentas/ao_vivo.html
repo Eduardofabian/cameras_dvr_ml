@@ -3,15 +3,22 @@
 <title>Portão ao vivo</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-  img { width: 100vw; height: 100vh; object-fit: contain; display: block; }
+  img { width: 100vw; height: 100vh; object-fit: cover; display: block; filter: url(#nitidez); }
+  img.inteira { object-fit: contain; }
   p { position: fixed; top: 8px; left: 12px; margin: 0; color: #fff8; font: 13px system-ui; }
+  svg { position: absolute; width: 0; height: 0; }
 </style>
+<!-- Nitidez leve. Mais forte: aumentar o 1.8 e os -0.2 juntos (a soma dos 9 números tem que dar 1). -->
+<svg><filter id="nitidez" color-interpolation-filters="sRGB">
+  <feConvolveMatrix order="3" preserveAlpha="true" kernelMatrix="0 -0.2 0  -0.2 1.8 -0.2  0 -0.2 0"/>
+</filter></svg>
 <img id="v" alt="câmera da frente">
-<p>Duplo clique: tela cheia · F5 se travar</p>
+<p>Clique: imagem inteira / preencher · Duplo clique: tela cheia · F5 se travar</p>
 <script>
   // Visão de debug do Frigate: zonas + caixas. Stream principal 1280x960 (máximo da câmera), decodificado na GPU.
+  // Sem height, o Frigate manda só 480x360. (latest.jpg com quality=95 foi testado: quase igual a olho nu e ~2 fps.)
   const v = document.getElementById("v");
-  const ligar = () => v.src = "http://localhost:5000/api/frente?bbox=1&zones=1&fps=5&t=" + Date.now();
+  const ligar = () => v.src = "http://localhost:5000/api/frente?bbox=1&zones=1&fps=5&height=960&t=" + Date.now();
   v.onerror = () => setTimeout(ligar, 3000); // Frigate fora do ar ao abrir: tenta de novo
   ligar();
   // Quando o Frigate reinicia, o vídeo só para (fica preto), sem erro. A cada 5 s pergunta se ele está no ar;
@@ -20,5 +27,6 @@
   setInterval(() => fetch("http://localhost:5000/api/version", { mode: "no-cors", cache: "no-store" })
     .then(() => { if (fora) ligar(); fora = false; })
     .catch(() => { fora = true; }), 5000);
+  v.onclick = () => v.classList.toggle("inteira"); // preencher corta 1/8 em cima e embaixo (4:3 em 16:9)
   document.ondblclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
 </script>

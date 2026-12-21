@@ -17,12 +17,14 @@ import notificador as N  # noqa: E402
 
 DESLIGADO = {"modo": "desligado", "amarelo": None, "azul": None, "correios": None}
 enviados = []
+no_pc = []
 N.baixar_frame = lambda: (time.sleep(0.2), "frame")[1]
 N.tamanho_detect = lambda: None
 N.conferir_presenca = lambda label, frame, caixa: (frame, caixa)
 N.escalar_caixa = lambda caixa, frame, det: tuple(caixa)
 N.salvar_captura = lambda *a, **k: None
 N.enviar_telegram = lambda frame, caixa, legenda: enviados.append(legenda)
+N.avisar_pc = lambda frame, caixa, legenda: no_pc.append((frame, legenda))
 
 
 def pessoa(i):
@@ -94,17 +96,17 @@ time.sleep(1.8)
 assert enviados == [], enviados
 assert not N.andou([0, 0, 10, 10], [2, 3, 12, 13])  # mexer no lugar não conta
 
-# 6c. Frigate ainda conta a pessoa na zona, mas ela já saiu da imagem: não avisa (nem carro)
-enviados.clear()
+# 6c. Frigate ainda conta a pessoa na zona, mas ela já saiu da imagem: não avisa (nem carro, nem na tela do PC)
+enviados.clear(); no_pc.clear()
 N._ultimo_alerta["person"] = N._ultimo_alerta["car"] = 0.0
 N.atualizar_zona(b"1", time.time() - 60)
 N.conferir_presenca = lambda label, frame, caixa: None
 N.processar(pessoa(7))
 N.processar({"id": "c-7", "label": "car", "box": [0, 0, 10, 10]})
-assert enviados == [], enviados
+assert enviados == [] and no_pc == [], (enviados, no_pc)
 
 # 6d. a foto que vai é a de quando a pessoa chegou, não a dos ~10 s
-enviados.clear(); fotos = []
+enviados.clear(); fotos = []; no_pc.clear()
 N._ultimo_alerta["person"] = 0.0
 N.enviar_telegram = lambda frame, caixa, legenda: (fotos.append(frame), enviados.append(legenda))
 N.conferir_presenca = lambda label, frame, caixa: (frame, caixa)
@@ -114,6 +116,7 @@ N.atualizar_zona(b"0"); N.atualizar_zona(b"1")
 N.processar(pessoa(8))
 time.sleep(1.8)
 assert fotos == ["chegada"], fotos
+assert no_pc == [("chegada", enviados[0])], no_pc  # a janela do PC recebe o mesmo aviso e a mesma foto
 N.baixar_frame = lambda: (time.sleep(0.2), "frame")[1]
 
 # 6e. pés dentro/fora da zona (polígono relativo da calçada)

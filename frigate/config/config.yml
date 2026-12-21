@@ -52,13 +52,14 @@ cameras:
           min_score: 0.5
           threshold: 0.7
 
-    # COORDENADAS PROVISÓRIAS (0-1) para o canal 4 (VIP externa: rua à esquerda, calçada à direita).
-    # Redesenhe as duas zonas na UI: http://localhost:5000 -> Settings -> Masks / Zones
+    # Áreas pintadas pelo Eduardo em 21/12/2026 sobre a foto da câmera (coordenadas 0-1). Só portao e rua geram aviso.
+    # Para redesenhar na UI: http://localhost:5000 -> Settings -> Masks / Zones
     # Os nomes "portao" e "rua" são usados pelo notificador. Se mudar aqui, mude no .env/config.py.
     zones:
       portao:
-        # calçada inteira da casa (meio-fio até a grade/portão), de cima a baixo da imagem
-        coordinates: 0.46,1.0,0.65,0.0,0.77,0.0,0.73,1.0
+        # só o trecho da calçada na frente da casa. Antes era a calçada inteira
+        # (0.46,1.0,0.65,0.0,0.77,0.0,0.73,1.0) e avisava de quem parava longe do portão
+        coordinates: 0.668,0.050,0.523,0.501,0.706,0.547,0.762,0.065
         # pessoa precisa ficar 3s na zona (ignora quem só passa na calçada)
         loitering_time: 3
         objects:
@@ -67,12 +68,17 @@ cameras:
         # asfalto à esquerda do poste
         # sem a faixa de cima (y<0.25): carro estacionado rua acima, atrás do poste e cortado pela
         # borda (S10 do vizinho), piscava a 57% e virava evento novo a cada poucos minutos
-        coordinates: 0.0,0.85,0.0,0.25,0.565,0.25,0.46,0.60,0.30,0.85
+        coordinates: 0.0,0.5,0.175,0.25,0.594,0.25,0.32,1.0,0.0,1.0
         # carro precisa ficar 10s na zona: com 4s uma picape passando devagar (7s na zona) virou alerta
         # e a foto saiu vazia. Carro que estaciona fica bem mais que isso.
         loitering_time: 10
         objects:
           - car
+      calcada:
+        # calçada inteira: só aparece na tela, não gera aviso
+        coordinates: 0.348,1.0,0.684,0.0,0.769,0.0,0.707,0.553,0.667,0.545,0.59,1.0
+        objects:
+          - person
 
     # Revisão (aba Review): só o que importa. Sem isso, cada carro passando virava alerta
     # (358 carros em 24 h, 285 com menos de 10 s). Os carros continuam sendo seguidos:

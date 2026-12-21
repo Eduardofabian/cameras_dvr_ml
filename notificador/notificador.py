@@ -7,6 +7,7 @@ Fluxo:
 
 Alerta sai no INÍCIO do evento (enquanto a pessoa ainda está no portão), não no fim.
 """
+import base64
 import json
 import logging
 import threading
@@ -39,6 +40,7 @@ _zona_desde: float | None = None  # desde quando tem gente na zona do portão (t
 _adiados: set[str] = set()  # eventos de pessoa comum esperando completar o tempo parado
 _caixa_atual: dict[str, list] = {}  # evento_id da pessoa -> caixa mais recente (pra saber se andou)
 _primeira_foto: dict[str, tuple] = {}  # evento_id -> (frame, caixa) de quando a pessoa chegou: é a foto do alerta
+_cliente = None  # conexão MQTT, pra mandar o aviso pra tela do PC
 _zonas: dict[str, np.ndarray] = {}  # nome da zona -> polígono em coordenadas relativas (0..1), lido do Frigate
 
 
@@ -252,6 +254,18 @@ def salvar_captura(evento_id: str, label: str, frame: np.ndarray, caixa, analise
         f.write(json.dumps(linha, ensure_ascii=False) + "\n")
 
 
+def avisar_pc(frame: np.ndarray, caixa, legenda: str):
+    """Mesmo aviso e mesma foto do Telegram, pra janela do PC (ferramentas/alerta_portao.pyw). PNG porque o tkinter não abre JPEG."""
+    if _cliente is None:
+        return
+    anotado = frame.copy()
+    cv2.rectangle(anotado, caixa[:2], caixa[2:], (0, 0, 255), 2)
+    r = 800 / anotado.shape[1]
+    ok, png = cv2.imencode(".png", cv2.resize(anotado, None, fx=r, fy=r, interpolation=cv2.INTER_AREA))
+    foto = base64.b64encode(png.tobytes()).decode() if ok else None
+    _cliente.publish("portao/alerta", json.dumps({"texto": legenda, "foto": foto}))
+
+
 def enviar_telegram(frame: np.ndarray, caixa, legenda: str):
     anotado = frame.copy()
     cv2.rectangle(anotado, caixa[:2], caixa[2:], (0, 0, 255), 2)
@@ -342,7 +356,10 @@ def processar(depois: dict, forcar: bool = False):
             return
         _notificados.add(evento_id)
         _ultimo_alerta[label] = time.time()
-    enviar_telegram(frame, caixa, f"{msg}\n{datetime.now():%H:%M:%S}")
+    legenda = f"{msg}\n{datetime.now():%H:%M:%S}"
+    if label == "person":
+        avisar_pc(frame, caixa, legenda)
+    enviar_telegram(frame, caixa, legenda)
 
 
 def deve_processar(payload: dict) -> dict | None:
@@ -417,6 +434,7 @@ def loop_agenda(cliente):
 
 
 def main():
+    global _cliente
     log.info(
         "Iniciando | NOTIFICAR=%s FILTRO_COR=%s APENAS_CORREIOS=%s ALERTA_CARRO=%s janela=%02d-%02dh",
         C.NOTIFICAR, C.FILTRO_COR, C.APENAS_CORREIOS, C.ALERTA_CARRO, C.HORA_INICIO, C.HORA_FIM,
@@ -426,6 +444,7 @@ def main():
     C.DIR_CAPTURAS.mkdir(parents=True, exist_ok=True)
 
     cliente = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="notificador-portao")
+    _cliente = cliente
     cliente.on_connect = ao_conectar
     cliente.on_message = ao_receber
     cliente.reconnect_delay_set(min_delay=2, max_delay=30)
