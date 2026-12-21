@@ -23,10 +23,12 @@ OpenCV (`notificador/modelo.py`), sem PyTorch. Se `carteiro.onnx` não existir, 
 |---|---|---|---|---|
 | v1 | YOLOv8n, 31 épocas | Correios + 4 negativos | 60/60 | 8/35 (carros brancos à noite) |
 | v2 | YOLOv8s, 14 épocas | + câmera de casa + cinza | 60/60 | 0/36 (otimista: 80% dessas fotos estavam no treino) |
-| v3 (**ativo**) | parte do v2, 87 épocas (melhor: 57) | + Construction-PPE + Commons | 60/60 | 0/43 (7 fotos novas) |
-| v4 (pronto, fora do ar) | parte do v3, 100 épocas (melhor: 83) | + 485 fotos da câmera como negativo | 441/441 (v3: 441/441) | 0/61 em fotos fora do treino (v3: 0/61) |
+| v3 (fora do ar desde 20/12; cópia em `carteiro_v3.onnx.bak`) | parte do v2, 87 épocas (melhor: 57) | + Construction-PPE + Commons | 60/60 | 0/43 (7 fotos novas) |
+| v4 (pronto, fora do ar) | parte do v3, 100 épocas (melhor: 83) | + 485 fotos da câmera como negativo | 441/441 (v3: 441/441); só 13/180 montados na câmera | 0/61 em fotos fora do treino (v3: 0/61) |
+| v5 (**ativo** desde 20/12) | parte do v3, 60 épocas | + 900 carteiros montados em fotos da câmera (`gerar_sinteticos.py`) | 147/147 reais; 177/180 montados na câmera (v3: 23/180) | 0/70 e 1/61 (pessoa de amarelo e azul do outro lado da rua) |
 
-Métricas na validação (melhor época): v2 mAP50 0,982 / mAP50-95 0,649 / recall 0,959; v3 mAP50 0,996 / mAP50-95 0,726 / recall 0,993.
+Métricas na validação (melhor época): v2 mAP50 0,982 / mAP50-95 0,649 / recall 0,959; v3 mAP50 0,996 / mAP50-95 0,726 / recall 0,993; v5 mAP50 0,987 / mAP50-95 0,765 / recall 0,987.
+Para voltar ao v3: copiar `carteiro_v3.onnx.bak` sobre `carteiro.onnx` e `docker compose restart notificador`.
 
 `python modelo/avaliar_modelo.py <modelo.onnx>` refaz essa comparação.
 

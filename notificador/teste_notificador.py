@@ -19,6 +19,7 @@ DESLIGADO = {"modo": "desligado", "amarelo": None, "azul": None, "correios": Non
 enviados = []
 N.baixar_frame = lambda: (time.sleep(0.2), "frame")[1]
 N.tamanho_detect = lambda: None
+N.conferir_presenca = lambda label, frame, caixa: (frame, caixa)
 N.escalar_caixa = lambda caixa, frame, det: tuple(caixa)
 N.salvar_captura = lambda *a, **k: None
 N.enviar_telegram = lambda frame, caixa, legenda: enviados.append(legenda)
@@ -93,6 +94,35 @@ time.sleep(1.8)
 assert enviados == [], enviados
 assert not N.andou([0, 0, 10, 10], [2, 3, 12, 13])  # mexer no lugar não conta
 
+# 6c. Frigate ainda conta a pessoa na zona, mas ela já saiu da imagem: não avisa (nem carro)
+enviados.clear()
+N._ultimo_alerta["person"] = N._ultimo_alerta["car"] = 0.0
+N.atualizar_zona(b"1", time.time() - 60)
+N.conferir_presenca = lambda label, frame, caixa: None
+N.processar(pessoa(7))
+N.processar({"id": "c-7", "label": "car", "box": [0, 0, 10, 10]})
+assert enviados == [], enviados
+
+# 6d. a foto que vai é a de quando a pessoa chegou, não a dos ~10 s
+enviados.clear(); fotos = []
+N._ultimo_alerta["person"] = 0.0
+N.enviar_telegram = lambda frame, caixa, legenda: (fotos.append(frame), enviados.append(legenda))
+N.conferir_presenca = lambda label, frame, caixa: (frame, caixa)
+quadros = iter(["chegada", "depois"])
+N.baixar_frame = lambda: next(quadros)
+N.atualizar_zona(b"0"); N.atualizar_zona(b"1")
+N.processar(pessoa(8))
+time.sleep(1.8)
+assert fotos == ["chegada"], fotos
+N.baixar_frame = lambda: (time.sleep(0.2), "frame")[1]
+
+# 6e. pés dentro/fora da zona (polígono relativo da calçada)
+zona = N.np.array([[0.46, 1.0], [0.65, 0.0], [0.77, 0.0], [0.73, 1.0]], N.np.float32) if hasattr(N.np, "array") else None
+if zona is not None:
+    assert N.na_zona((850, 300, 880, 400), (720, 1280), zona)      # na calçada
+    assert not N.na_zona((100, 300, 160, 400), (720, 1280), zona)  # no asfalto
+assert N.na_zona((0, 0, 1, 1), (720, 1280), None)  # sem zona lida, não barra
+
 # 7. Correios avisa na hora, mesmo sem tempo parado
 enviados.clear()
 N._ultimo_alerta["person"] = 0.0
@@ -102,4 +132,4 @@ N.analisar = lambda label, frame, caixa: {**DESLIGADO, "modelo": 0.9}
 N.processar(pessoa(5))
 assert len(enviados) == 1 and "CORREIOS" in enviados[0], enviados
 
-print("OK: 8 checagens passaram")
+print("OK: 11 checagens passaram")

@@ -32,7 +32,7 @@ Resposta curta: dá. Numa noite saiu um sistema que:
 
 ```
 NVR Intelbras NVD 1304 (4 câmeras)
-   │  RTSP (substream 704x480, canal 4 = câmera externa da calçada/rua)
+   │  RTSP (stream principal 1280x960, decodificado na GPU; canal 4 = câmera externa da calçada/rua)
    ▼
 Frigate 0.18 (Docker) ── detecção de pessoa/carro + zonas "portao" e "rua" + tempo de permanência
    │  MQTT: frigate/events (new/update)
@@ -224,7 +224,7 @@ classificação só muda a legenda. Errar a legenda é barato; perder o carteiro
 |---|---|
 | Tempo do zero ao alerta no celular | 1 noite (~4 h, com pausa pra jogar) |
 | Câmeras no NVR / usadas na detecção | 4 / 1 (externa) |
-| Resolução e taxa analisadas | 704x480 a 5 fps |
+| Resolução e taxa analisadas | 1280x960 a 5 fps (até 20/12/2026: 704x480 esticado para 1280x720) |
 | Tempo parado para alertar pessoa / carro | 3 s / 10 s |
 | Latência alvo do alerta | < 10 s |
 | CPU do Frigate antes → depois do ajuste | ~400% → ~80% |

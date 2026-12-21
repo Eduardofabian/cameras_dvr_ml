@@ -20,7 +20,7 @@ import requests
 
 import config as C
 from cor import caixa_tronco, eh_infravermelho, proporcao_amarelo, proporcao_azul, recortar
-from modelo import score_na_pessoa
+from modelo import CLASSES_COCO, detectar, presente, score_na_pessoa
 
 logging.basicConfig(
     level=logging.INFO,
@@ -38,6 +38,8 @@ _carros_na_rua: dict[str, float] = {}  # evento_id do carro -> quando parou na z
 _zona_desde: float | None = None  # desde quando tem gente na zona do portão (tópico frigate/portao/person)
 _adiados: set[str] = set()  # eventos de pessoa comum esperando completar o tempo parado
 _caixa_atual: dict[str, list] = {}  # evento_id da pessoa -> caixa mais recente (pra saber se andou)
+_primeira_foto: dict[str, tuple] = {}  # evento_id -> (frame, caixa) de quando a pessoa chegou: é a foto do alerta
+_zonas: dict[str, np.ndarray] = {}  # nome da zona -> polígono em coordenadas relativas (0..1), lido do Frigate
 
 
 # ---------------------------------------------------------------- utilidades
@@ -60,6 +62,32 @@ def tamanho_detect() -> tuple[int, int] | None:
     except Exception as e:  # noqa: BLE001
         log.warning("Não consegui ler /api/config do Frigate: %s", e)
     return _tamanho_detect
+
+
+def poligono_zona(nome: str) -> np.ndarray | None:
+    """Polígono da zona como está no config do Frigate (relativo, 0..1). None se não deu pra ler."""
+    if nome not in _zonas:
+        try:
+            cfg = requests.get(f"{C.FRIGATE_URL}/api/config", timeout=5).json()
+            coords = cfg["cameras"][C.CAMERA]["zones"][nome]["coordinates"]
+            if isinstance(coords, list):
+                coords = ",".join(map(str, coords))
+            _zonas[nome] = np.array([float(v) for v in coords.split(",")], np.float32).reshape(-1, 2)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Não consegui ler a zona %s do Frigate: %s", nome, e)
+            return None
+    return _zonas[nome]
+
+
+def na_zona(caixa, frame_shape, poligono: np.ndarray | None) -> bool:
+    """Os pés (meio da borda de baixo da caixa) estão dentro da zona? Mesmo critério do Frigate.
+    Sem polígono, não barra."""
+    if poligono is None:
+        return True
+    h, w = frame_shape[:2]
+    x1, _, x2, y2 = caixa
+    pes = ((x1 + x2) / 2 / w, min(y2 / h, 0.999))
+    return cv2.pointPolygonTest(poligono.reshape(-1, 1, 2), pes, False) >= 0
 
 
 def baixar_frame() -> np.ndarray | None:
@@ -180,6 +208,24 @@ def andou(caixa_antes, caixa_agora) -> bool:
     return dist > (y2 - y1)
 
 
+def conferir_presenca(label: str, frame: np.ndarray, caixa):
+    """(frame, caixa) com a pessoa/carro de fato na imagem E dentro da zona, ou None. 3 quadros, 1 s entre eles."""
+    if not C.MODELO_PRESENCA.exists():
+        return frame, caixa
+    poligono = poligono_zona(zona_alvo(label))
+    for i in range(3):
+        if i:
+            time.sleep(1)
+            novo = baixar_frame()
+            frame = frame if novo is None else novo
+        candidatos = presente(frame, label, caixa, C.MODELO_PRESENCA) or [  # perto da última caixa; senão, a imagem toda
+            d[:4] for d in detectar(frame, C.MODELO_PRESENCA, 0.15, classes=CLASSES_COCO[label])]
+        dentro = [c for c in candidatos if na_zona(c, frame.shape, poligono)]
+        if dentro:  # qualquer um dentro serve (ex.: moto no asfalto + entregador no portão)
+            return frame, dentro[0]
+    return None
+
+
 def zona_alvo(label: str) -> str | None:
     return {"person": C.ZONA_PESSOA, "car": C.ZONA_CARRO}.get(label)
 
@@ -264,10 +310,24 @@ def processar(depois: dict, forcar: bool = False):
             with _trava:
                 agendar = evento_id not in _adiados
                 _adiados.add(evento_id)
+                _primeira_foto.setdefault(evento_id, (frame, caixa))
+                if len(_primeira_foto) > 50:  # cada uma é um quadro inteiro na memória
+                    _primeira_foto.pop(next(iter(_primeira_foto)))
             if agendar:  # uma rechecagem só; se a pessoa já tiver ido embora, morre aqui
                 threading.Timer(falta + 0.5, processar, args=(depois,), kwargs={"forcar": True}).start()
             log.info("Evento %s: pessoa comum, esperando %.0fs parada", evento_id, falta)
             return
+        caixa = escalar_caixa(agora_caixa, frame, tamanho_detect())
+    if msg and "CORREIOS" not in msg:
+        visto = conferir_presenca(label, frame, caixa)
+        if visto is None:
+            log.info("Evento %s (%s): já foi embora, sem alerta", evento_id, label)
+            return
+        frame, caixa = visto
+        with _trava:
+            foto = _primeira_foto.pop(evento_id, None)
+        if foto is not None:  # confirmou que ficou: manda a foto de quando chegou (pessoa ainda inteira e de frente)
+            frame, caixa = foto
     if msg and label == "person" and carro_parou_recente():
         msg += " (um carro parou na frente há pouco)"
     log.info("Evento %s (%s) analise=%s -> %s", evento_id, label, analise, msg or "ignorado")

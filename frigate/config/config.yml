@@ -18,17 +18,21 @@ ui:
 cameras:
   frente:
     ffmpeg:
+      # vídeo decodificado na placa de vídeo (RTX 3050): o stream principal na CPU pesaria demais
+      hwaccel_args: preset-nvidia
       inputs:
-        # subtype=1 = substream (resolução menor). Basta pra detecção e pesa menos.
+        # subtype=0 = stream principal, 1280x960 (máximo da câmera). O substream (subtype=1) é 704x480 e o Frigate
+        # esticava para 1280x720. Voltar: subtype=1, tirar hwaccel_args e width/height abaixo.
         - path: 
-            rtsp://{FRIGATE_RTSP_USER}:{FRIGATE_RTSP_PASSWORD}@{FRIGATE_DVR_IP}:554/cam/realmonitor?channel={FRIGATE_CANAL}&subtype=1
+            rtsp://{FRIGATE_RTSP_USER}:{FRIGATE_RTSP_PASSWORD}@{FRIGATE_DVR_IP}:554/cam/realmonitor?channel={FRIGATE_CANAL}&subtype=0
           roles:
             - detect
             - record
     detect:
       enabled: true
       fps: 5
-      # width/height omitidos = resolução nativa do substream
+      width: 1280
+      height: 960
       # Carro estacionado sumia por 5 s (padrão) quando alguém passava na frente e virava evento
       # novo a cada 2-15 min (80 "carros parados" num dia). 15 s de tolerância = 1 evento por carro.
       max_disappeared: 75
@@ -41,8 +45,9 @@ cameras:
         person:
           min_score: 0.5
           threshold: 0.7
-          # cachorro virou "pessoa" com 1.204 px; menor pessoa real no portão tinha 4.368 px
-          min_area: 2500
+          # cachorro virou "pessoa" com 1.204 px; menor pessoa real no portão tinha 4.368 px (medidos em 1280x720;
+          # em 1280x960 a mesma pessoa tem 1/3 a mais de pixels)
+          min_area: 3300
         car:
           min_score: 0.5
           threshold: 0.7

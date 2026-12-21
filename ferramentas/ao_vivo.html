@@ -9,10 +9,16 @@
 <img id="v" alt="câmera da frente">
 <p>Duplo clique: tela cheia · F5 se travar</p>
 <script>
-  // Visão de debug do Frigate: zonas + caixas. 704x480 (substream); a imagem é esticada, não ganha detalhe.
+  // Visão de debug do Frigate: zonas + caixas. Stream principal 1280x960 (máximo da câmera), decodificado na GPU.
   const v = document.getElementById("v");
   const ligar = () => v.src = "http://localhost:5000/api/frente?bbox=1&zones=1&fps=5&t=" + Date.now();
-  v.onerror = () => setTimeout(ligar, 3000); // Frigate reiniciou: tenta de novo
+  v.onerror = () => setTimeout(ligar, 3000); // Frigate fora do ar ao abrir: tenta de novo
   ligar();
+  // Quando o Frigate reinicia, o vídeo só para (fica preto), sem erro. A cada 5 s pergunta se ele está no ar;
+  // se esteve fora e voltou, reabre o vídeo.
+  let fora = false;
+  setInterval(() => fetch("http://localhost:5000/api/version", { mode: "no-cors", cache: "no-store" })
+    .then(() => { if (fora) ligar(); fora = false; })
+    .catch(() => { fora = true; }), 5000);
   document.ondblclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
 </script>

@@ -18,7 +18,15 @@ services:
     image: ghcr.io/blakeblackshear/frigate:stable
     container_name: frigate
     restart: unless-stopped
-    shm_size: "256mb"
+    shm_size: "512mb"   # 1280x960: ~1,8 MB por quadro
+    # placa de vídeo só para decodificar o vídeo da câmera (hwaccel_args: preset-nvidia no config.yml)
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu, video, compute, utility]
     env_file: .env
     environment:
       - TZ=America/Sao_Paulo

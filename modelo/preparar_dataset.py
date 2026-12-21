@@ -27,6 +27,7 @@ SAIDA = BASE / "combinado"
 NEGATIVOS = {"doorbell": 800, "parcel": 250, "pessoa_caixas": 140, "touch": 450, "construction-ppe": 800}
 POS = "correios_v2"
 EXTRA_POS = "commons_carteiros"  # fotos do Wikimedia Commons pré-rotuladas e revisadas à mão (rotular_commons.py)
+SINTETICOS = "sinteticos"  # v5: carteiros colados em fotos da câmera (gerar_sinteticos.py); opcional
 FRACAO_CINZA = 0.4
 REPETIR_CAMERA = 2  # v4: ~490 fotos da câmera (eram 43 com 5x); mais que isso abafava o resto
 random.seed(42)
@@ -49,6 +50,9 @@ def main():
     corte = int(len(extra) * 0.8)
     listas["train"] += [no_container(p) for p in extra[:corte]]
     listas["valid"] += [no_container(p) for p in extra[corte:]]
+
+    for split in listas:
+        listas[split] += [no_container(p) for p in sorted((BASE / SINTETICOS / split / "images").glob("*.jpg"))]
 
     for nome, maximo in NEGATIVOS.items():
         for split, limite in (("train", maximo), ("valid", maximo // 5)):
@@ -92,7 +96,7 @@ def main():
     for split, linhas in listas.items():
         random.shuffle(linhas)
         (SAIDA / f"{split}.txt").write_text("\n".join(linhas) + "\n", encoding="utf-8")
-        pos = sum(POS in l or EXTRA_POS in l or "/cinza/" in l for l in linhas)
+        pos = sum(POS in l or EXTRA_POS in l or "/cinza/" in l or SINTETICOS in l for l in linhas)
         print(f"{split}: {len(linhas)} imagens ({pos} com carteiro, {len(linhas) - pos} negativas)")
 
 

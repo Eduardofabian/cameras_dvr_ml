@@ -36,6 +36,7 @@ DESLIGAR_FORA_HORARIO = _bool("DESLIGAR_FORA_HORARIO", True)
 COOLDOWN_SEGUNDOS = _int("COOLDOWN_SEGUNDOS", 120)
 MAX_TENTATIVAS_POR_EVENTO = 3                  # quantas vezes reanalisar o mesmo objeto
 # Pessoa comum só vira alerta se ficar parada na zona esse tempo (+3s do loitering do Frigate = ~10s).
+# A foto do alerta é a de quando ela chegou; o aviso só sai se aos ~10s ela ainda estiver dentro da zona.
 # Correios avisa na hora. Calçada inteira é zona, então quem passa andando devagar não deve apitar.
 PESSOA_PARADA_SEGUNDOS = _int("PESSOA_PARADA_SEGUNDOS", 7)
 
@@ -57,6 +58,8 @@ LIMIAR_CARRO = _float("LIMIAR_CARRO", 0.20)
 # Modelo de carteiro (ONNX). Se o arquivo não existir, o notificador segue só com o filtro de cor.
 MODELO_CARTEIRO = Path(os.getenv("MODELO_CARTEIRO", "/app/modelo/carteiro.onnx"))
 LIMIAR_MODELO = _float("LIMIAR_MODELO", 0.5)
+# YOLOv8s comum (COCO): confere se a pessoa/carro AINDA está na imagem antes de avisar. Sem o arquivo, avisa sem conferir.
+MODELO_PRESENCA = Path(os.getenv("MODELO_PRESENCA", "/app/modelo/yolov8s.onnx"))
 
 # Faixa HSV do amarelo Correios (OpenCV: H 0-179). Ajuste com ferramentas/03_calibrar_amarelo.py
 H_MIN = _int("AMARELO_H_MIN", 18)
