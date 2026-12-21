@@ -16,6 +16,7 @@ import psutil
 PORTA = 8765
 AQUI = Path(__file__).parent
 RUNS = AQUI.parent.parent / "modelo" / "runs"
+LENTO_MS, ESPERA_LENTO = 2, 30  # processo que demora mais que isso (ms) para responder só é relido a cada 30 s
 SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # processo -> grupo (prefixo do nome, minúsculo). O resto vira "Outros".
@@ -32,6 +33,8 @@ GRUPOS = {
 }
 
 estado: dict = {}
+_lentos: dict = {}  # pid -> (cpu, ram, quando reler)
+_lidos: set = set()
 _trava = threading.Lock()
 
 
@@ -47,6 +50,22 @@ def rodar(*cmd: str) -> str:
         return ""
 
 
+def ler_processo(proc) -> tuple[float, float]:
+    """(cpu %, ram GB). Nos processos protegidos (svchost, vmmem...) o Windows nega a consulta rápida e o psutil
+    varre o sistema inteiro (~6 ms cada; eram ~200, 2,6 s de CPU por rodada). Esses ficam em cache por 30 s."""
+    agora = time.monotonic()
+    if proc.pid in _lentos and agora < _lentos[proc.pid][2]:
+        return _lentos[proc.pid][:2]
+    primeira = proc.pid not in _lidos  # a 1ª leitura de CPU é sempre 0: não guardar
+    _lidos.add(proc.pid)
+    t0 = time.perf_counter()
+    with proc.oneshot():
+        cpu, ram = proc.cpu_percent(None), proc.memory_info().rss / 2**30
+    if not primeira and (time.perf_counter() - t0) * 1000 > LENTO_MS:
+        _lentos[proc.pid] = (cpu, ram, agora + ESPERA_LENTO)
+    return cpu, ram
+
+
 def coletar_rapido(processos: dict):
     """CPU/RAM total e por programa (a cada 2 s). cpu_percent por processo precisa do objeto da rodada anterior."""
     nucleos = psutil.cpu_count()
@@ -60,12 +79,15 @@ def coletar_rapido(processos: dict):
         try:
             g = grupo(proc.info.get("name") or p.name())
             item = uso.setdefault(g, {"grupo": g, "cpu": 0.0, "ram": 0.0})
-            item["cpu"] += proc.cpu_percent(None) / nucleos
-            item["ram"] += proc.memory_info().rss / 2**30
+            cpu, ram_gb = ler_processo(proc)
+            item["cpu"] += cpu / nucleos
+            item["ram"] += ram_gb
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
     for pid in set(processos) - vivos:
         del processos[pid]
+        _lentos.pop(pid, None)
+        _lidos.discard(pid)
 
     ram = psutil.virtual_memory()
     bat = psutil.sensors_battery()
