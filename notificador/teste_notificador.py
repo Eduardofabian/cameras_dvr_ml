@@ -135,4 +135,37 @@ N.analisar = lambda label, frame, caixa: {**DESLIGADO, "modelo": 0.9}
 N.processar(pessoa(5))
 assert len(enviados) == 1 and "CORREIOS" in enviados[0], enviados
 
-print("OK: 11 checagens passaram")
+# 8. câmera fora do ar: um aviso só na queda, um só na volta; oscilação curta e madrugada não avisam
+textos = []
+chega = True
+video = dia = True
+N.enviar_texto = lambda t: (textos.append(t), chega)[1]
+N.tem_video = lambda: video
+N.dentro_horario = lambda: dia
+C.CAMERA_FORA_MINUTOS = 3
+
+
+def minutos(n):
+    for _ in range(n):
+        N.vigiar_camera()
+
+
+video = False; minutos(2); video = True; minutos(1); video = False; minutos(2)
+assert textos == [], textos  # duas quedas curtas não somam
+minutos(10)
+assert len(textos) == 1 and "SEM IMAGEM" in textos[0], textos
+video = True; minutos(5)
+assert len(textos) == 2 and "voltou" in textos[1], textos
+textos.clear(); dia = video = False; minutos(10)
+assert textos == [], textos
+dia = True; minutos(1)
+assert len(textos) == 1, textos  # caiu de madrugada: avisa quando o horário começa
+video = True; dia = False; minutos(3)
+assert len(textos) == 1, textos
+dia = True; minutos(1)
+assert len(textos) == 2 and "voltou" in textos[1], textos
+textos.clear(); chega = video = False; minutos(4)
+chega = True; minutos(5)
+assert len(textos) == 3, textos  # sem internet nos minutos 3 e 4; chegou no 5 e parou
+
+print("OK: 12 checagens passaram")

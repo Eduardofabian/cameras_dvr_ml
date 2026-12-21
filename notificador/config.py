@@ -40,6 +40,9 @@ MAX_TENTATIVAS_POR_EVENTO = 3                  # quantas vezes reanalisar o mesm
 # Correios avisa na hora. Calçada inteira é zona, então quem passa andando devagar não deve apitar.
 PESSOA_PARADA_SEGUNDOS = _int("PESSOA_PARADA_SEGUNDOS", 7)
 
+# Sem imagem por tantos minutos seguidos -> aviso de câmera fora do ar (reinício do Frigate leva menos que isso)
+CAMERA_FORA_MINUTOS = _int("CAMERA_FORA_MINUTOS", 3)
+
 # ---------- Filtro de amarelo ----------
 FILTRO_COR = _bool("FILTRO_COR", False)
 APENAS_CORREIOS = _bool("APENAS_CORREIOS", False)

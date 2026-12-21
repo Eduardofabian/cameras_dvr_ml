@@ -291,6 +291,59 @@ def enviar_telegram(frame: np.ndarray, caixa, legenda: str):
         log.error("Falha no Telegram: %s", e)
 
 
+def enviar_texto(texto: str) -> bool:
+    """Mensagem sem foto. False se não chegou ao Telegram (quem chama tenta de novo)."""
+    if not C.NOTIFICAR:
+        log.info("[SIMULAÇÃO, NOTIFICAR=false] %s", texto)
+        return True
+    try:
+        r = requests.post(
+            f"https://api.telegram.org/bot{C.TELEGRAM_TOKEN}/sendMessage",
+            data={"chat_id": C.TELEGRAM_CHAT_ID, "text": texto},
+            timeout=15,
+        )
+    except Exception as e:  # noqa: BLE001
+        log.error("Falha no Telegram: %s", type(e).__name__)  # só o tipo: o texto do erro traz a URL com o token
+        return False
+    if r.ok:
+        log.info("Telegram enviado: %s", texto)
+    else:
+        log.error("Telegram respondeu %s", r.status_code)
+    return r.ok
+
+
+# ---------------------------------------------------------------- câmera fora do ar
+_minutos_sem_video = 0
+_queda_avisada = False
+
+
+def tem_video() -> bool:
+    try:
+        stats = requests.get(f"{C.FRIGATE_URL}/api/stats", timeout=5).json()
+        return stats["cameras"][C.CAMERA]["camera_fps"] > 0
+    except Exception as e:  # noqa: BLE001
+        log.warning("Não consegui ler /api/stats do Frigate: %s", e)
+        return False
+
+
+def vigiar_camera():
+    """Chamada 1x/min: um aviso quando a câmera cai, outro quando volta. Fora do horário, espera a manhã.
+    ponytail: estado só na memória; se o notificador reiniciar durante a queda, avisa a queda de novo."""
+    global _minutos_sem_video, _queda_avisada
+    video = tem_video()
+    _minutos_sem_video = 0 if video else _minutos_sem_video + 1
+    if not dentro_horario():
+        return
+    if video and _queda_avisada:
+        if enviar_texto(f"✅ Câmera da frente voltou\n{datetime.now():%H:%M:%S}"):
+            _queda_avisada = False
+    elif not _queda_avisada and _minutos_sem_video >= C.CAMERA_FORA_MINUTOS:
+        _queda_avisada = enviar_texto(
+            "⚠️ Câmera da frente SEM IMAGEM: o portão está sem vigilância.\n"
+            f"Confira a energia e o cabo da câmera e o Wi-Fi das câmeras no PC.\n{datetime.now():%H:%M:%S}"
+        )
+
+
 # ---------------------------------------------------------------- processamento
 def processar(depois: dict, forcar: bool = False):
     """forcar=True: rechecagem agendada de pessoa comum (não gasta tentativa)."""
@@ -429,6 +482,7 @@ def loop_agenda(cliente):
         time.sleep(60)
         try:
             ajustar_deteccao(cliente)
+            vigiar_camera()
         except Exception as e:  # noqa: BLE001
             log.error("Erro na agenda: %s", e)
 
