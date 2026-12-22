@@ -168,4 +168,13 @@ textos.clear(); chega = video = False; minutos(4)
 chega = True; minutos(5)
 assert len(textos) == 3, textos  # sem internet nos minutos 3 e 4; chegou no 5 e parou
 
-print("OK: 12 checagens passaram")
+# 9. modelos saem da memória só depois de ociosos
+M = sys.modules["modelo"]
+M._redes["x"] = object()
+M._ultimo_uso = time.monotonic()
+assert not M.liberar_se_ocioso(60) and M._redes
+M._ultimo_uso -= 61
+assert M.liberar_se_ocioso(60) and not M._redes
+assert not M.liberar_se_ocioso(60)  # já vazio: nada a fazer
+
+print("OK: 13 checagens passaram")

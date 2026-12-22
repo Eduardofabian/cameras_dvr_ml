@@ -21,7 +21,7 @@ import requests
 
 import config as C
 from cor import caixa_tronco, eh_infravermelho, proporcao_amarelo, proporcao_azul, recortar
-from modelo import CLASSES_COCO, detectar, presente, score_na_pessoa
+from modelo import CLASSES_COCO, detectar, liberar_se_ocioso, presente, score_na_pessoa
 
 logging.basicConfig(
     level=logging.INFO,
@@ -481,6 +481,8 @@ def loop_agenda(cliente):
     while True:
         time.sleep(60)
         try:
+            if liberar_se_ocioso():
+                log.info("Sem movimento: modelos fora da memória")
             ajustar_deteccao(cliente)
             vigiar_camera()
         except Exception as e:  # noqa: BLE001

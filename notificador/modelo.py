@@ -1,13 +1,29 @@
 """Detector de carteiro: YOLOv8 (1 classe) treinado com Correios + negativos (ver modelo/README.md), rodando via
 OpenCV DNN (ONNX), sem PyTorch na imagem do notificador. ~0,7 s por imagem na CPU, só em eventos de pessoa."""
+import ctypes
 import threading
+import time
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-_redes: dict = {}  # caminho -> rede carregada (carrega 1x)
+_redes: dict = {}  # caminho -> rede carregada (sai da RAM em liberar_se_ocioso)
+_ultimo_uso = 0.0
 _trava = threading.Lock()  # a rede do OpenCV não aguenta duas threads ao mesmo tempo
+
+
+def liberar_se_ocioso(segundos: float = 60) -> bool:
+    """Tira os modelos da RAM (~700 MB) se ninguém os usa há `segundos`. O próximo evento recarrega (~1 s)."""
+    with _trava:
+        if not _redes or time.monotonic() - _ultimo_uso < segundos:
+            return False
+        _redes.clear()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)  # sem isso o Python segura ~230 MB já livres
+    except (OSError, AttributeError):
+        pass  # fora do Linux (testes no Windows)
+    return True
 
 
 def detectar(img: np.ndarray, caminho: Path, conf: float = 0.25, tam: int = 640,
@@ -21,11 +37,13 @@ def detectar(img: np.ndarray, caminho: Path, conf: float = 0.25, tam: int = 640,
     nh, nw = round(h * r), round(w * r)
     tela = np.full((tam, tam, 3), 114, np.uint8)
     tela[:nh, :nw] = cv2.resize(img, (nw, nh))
+    global _ultimo_uso
     with _trava:
         if str(caminho) not in _redes:
             _redes[str(caminho)] = cv2.dnn.readNetFromONNX(str(caminho))
         rede = _redes[str(caminho)]
         rede.setInput(cv2.dnn.blobFromImage(tela, 1 / 255.0, (tam, tam), swapRB=True))
+        _ultimo_uso = time.monotonic()
         saida = rede.forward()[0].T  # (8400, 4 + n_classes): cx, cy, w, h, score
 
     notas = saida[:, [4 + c for c in classes]].max(axis=1)
