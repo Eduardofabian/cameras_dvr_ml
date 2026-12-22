@@ -26,6 +26,12 @@ if (-not (Esperar 'Docker' { docker info *> $null; $LASTEXITCODE -eq 0 } 240)) {
 # 3. Containers (já sobem sozinhos com o Docker; isto garante caso tenham sido parados)
 docker compose up -d
 
+# 3b. Vídeo para a TV: conversor (contêiner) + servidor que só atende o IP da TV. Uma cópia só do servidor.
+docker compose -f tv\docker-compose.yml up -d
+if (-not (Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object CommandLine -like '*servidor_tv.pyw*')) {
+    Start-Process pythonw.exe "`"$PSScriptRoot\tv\servidor_tv.pyw`""
+}
+
 # 4. Frigate pronto -> abre as páginas
 $frigateOk = Esperar 'Frigate' { try { (Invoke-WebRequest http://localhost:5000/api/version -UseBasicParsing -TimeoutSec 3).StatusCode -eq 200 } catch { $false } } 180
 Start-Process 'http://localhost:5000'          # câmera do portão + detecções

@@ -1,0 +1,33 @@
+# Configuração do app tizen-camera-pip (referencias/dzikus__tizen-camera-pip).
+# Copiar para app/config.yaml de lá antes de montar. Todas as opções: app/config.example.yaml.
+primaryCamera: 0
+cameras:
+  - name: "Portão"
+    videoUrl: "http://192.168.0.114:8090/frente.m3u8"
+    aspect: "4:3"
+mosaicStyle: tiled
+sound: false
+leanWhenAppRunning: true
+# Ids dos apps que podem estar abertos (Netflix, YouTube...). A tecla vermelha no app lista os da TV:
+#   python tools/tv-launch.py 192.168.0.108 key KEY_RED
+watchApps:
+  - "3201907018807"   # Netflix
+  - "111299001912"    # YouTube
+  - "3201512006785"   # Prime Video
+  - "3201901017640"   # Disney+
+remoteName: "camera-portao"
+showName: true
+showClock: true
+showHint: true
+hintText: "VOLTAR - fechar"
+text:
+  camKey: "câmera"
+  okKey: "executar"
+  closeKey: "fechar"
+dismissAfter: 45      # segundos na tela
+actions: []
+actionUrl: null
+openWebhook: null
+closeWebhook: null
+debugUrl: null
+layout: fullscreen

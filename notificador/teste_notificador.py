@@ -24,6 +24,9 @@ N.conferir_presenca = lambda label, frame, caixa: (frame, caixa)
 N.escalar_caixa = lambda caixa, frame, det: tuple(caixa)
 N.salvar_captura = lambda *a, **k: None
 N.enviar_telegram = lambda frame, caixa, legenda: enviados.append(legenda)
+avisar_tv = N.avisar_tv  # a de verdade, testada no item 10
+na_tv = []
+N.avisar_tv = lambda: na_tv.append(1)
 N.avisar_pc = lambda frame, caixa, legenda: no_pc.append((frame, legenda))
 
 
@@ -97,13 +100,13 @@ assert enviados == [], enviados
 assert not N.andou([0, 0, 10, 10], [2, 3, 12, 13])  # mexer no lugar não conta
 
 # 6c. Frigate ainda conta a pessoa na zona, mas ela já saiu da imagem: não avisa (nem carro, nem na tela do PC)
-enviados.clear(); no_pc.clear()
+enviados.clear(); no_pc.clear(); na_tv.clear()
 N._ultimo_alerta["person"] = N._ultimo_alerta["car"] = 0.0
 N.atualizar_zona(b"1", time.time() - 60)
 N.conferir_presenca = lambda label, frame, caixa: None
 N.processar(pessoa(7))
 N.processar({"id": "c-7", "label": "car", "box": [0, 0, 10, 10]})
-assert enviados == [] and no_pc == [], (enviados, no_pc)
+assert enviados == [] and no_pc == [] and na_tv == [], (enviados, no_pc, na_tv)
 
 # 6d. a foto que vai é a de quando a pessoa chegou, não a dos ~10 s
 enviados.clear(); fotos = []; no_pc.clear()
@@ -117,6 +120,7 @@ N.processar(pessoa(8))
 time.sleep(1.8)
 assert fotos == ["chegada"], fotos
 assert no_pc == [("chegada", enviados[0])], no_pc  # a janela do PC recebe o mesmo aviso e a mesma foto
+assert na_tv == [1], na_tv
 N.baixar_frame = lambda: (time.sleep(0.2), "frame")[1]
 
 # 6e. pés dentro/fora da zona (polígono relativo da calçada)
@@ -177,4 +181,24 @@ M._ultimo_uso -= 61
 assert M.liberar_se_ocioso(60) and not M._redes
 assert not M.liberar_se_ocioso(60)  # já vazio: nada a fazer
 
-print("OK: 13 checagens passaram")
+# 10. TV: abre só se estiver ligada; em espera, fora da rede ou sem TV_IP, não abre nem quebra
+aberturas = []
+
+
+def tv(estado):
+    def get(url, timeout):
+        if estado is None:
+            raise OSError("sem rede")
+        return types.SimpleNamespace(json=lambda: {"device": {"PowerState": estado}})
+    N.requests = types.SimpleNamespace(
+        get=get, post=lambda url, timeout: (aberturas.append(url), types.SimpleNamespace(ok=True))[1])
+    avisar_tv()
+
+
+C.TV_IP = ""; tv("on")
+C.TV_IP = "tv"; tv("standby"); tv(None)
+assert aberturas == [], aberturas
+tv("on")
+assert aberturas == ["http://tv:8001/api/v2/applications/CamPip0001.CameraPip"], aberturas
+
+print("OK: 14 checagens passaram")

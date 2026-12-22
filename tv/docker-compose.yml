@@ -1,0 +1,35 @@
+# Vídeo da câmera da frente em H.264, para a TV Samsung (a câmera só entrega H.265).
+# Separado do projeto principal: parar isto não afeta o alerta do portão.
+# Subir: docker compose up -d     Parar: docker compose down
+name: tv-portao
+
+services:
+  video:
+    # Mesma imagem do Frigate: já está baixada e tem ffmpeg com placa de vídeo + python
+    image: ghcr.io/blakeblackshear/frigate:stable
+    container_name: tv-video
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      - NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu, video, compute, utility]
+    mem_limit: 512m
+    tmpfs:
+      - /hls:size=32m   # segmentos só na memória, nada no disco
+    volumes:
+      - ./converter.sh:/converter.sh:ro
+    ports:
+      # Só no próprio PC. Quem entrega para a TV é o servidor_tv.pyw, que confere o IP.
+      - "127.0.0.1:8091:8091"
+    entrypoint: ["/bin/bash", "/converter.sh"]
+    healthcheck:   # o da imagem testa o Frigate, que não roda aqui; este vê se o vídeo está sendo escrito
+      test: ["CMD-SHELL", "find /hls/frente.m3u8 -newermt '-15 seconds' | grep -q ."]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s

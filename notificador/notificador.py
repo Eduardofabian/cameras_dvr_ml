@@ -266,6 +266,21 @@ def avisar_pc(frame: np.ndarray, caixa, legenda: str):
     _cliente.publish("portao/alerta", json.dumps({"texto": legenda, "foto": foto}))
 
 
+def avisar_tv():
+    """Abre a câmera na TV. Só se ela já estiver ligada: em espera ela ainda responde, e abrir poderia acendê-la."""
+    if not C.TV_IP:
+        return
+    api = f"http://{C.TV_IP}:8001/api/v2/"
+    try:
+        if requests.get(api, timeout=3).json()["device"].get("PowerState") != "on":
+            log.info("TV em espera: câmera não aberta")
+            return
+        r = requests.post(f"{api}applications/{C.TV_APP}", timeout=5)
+        log.info("Câmera aberta na TV" if r.ok else f"TV respondeu {r.status_code}")
+    except Exception as e:  # noqa: BLE001
+        log.info("TV desligada ou fora da rede (%s)", type(e).__name__)
+
+
 def enviar_telegram(frame: np.ndarray, caixa, legenda: str):
     anotado = frame.copy()
     cv2.rectangle(anotado, caixa[:2], caixa[2:], (0, 0, 255), 2)
@@ -412,6 +427,7 @@ def processar(depois: dict, forcar: bool = False):
     legenda = f"{msg}\n{datetime.now():%H:%M:%S}"
     if label == "person":
         avisar_pc(frame, caixa, legenda)
+        threading.Thread(target=avisar_tv, daemon=True).start()  # TV desligada não pode atrasar o Telegram
     enviar_telegram(frame, caixa, legenda)
 
 

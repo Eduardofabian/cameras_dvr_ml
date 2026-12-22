@@ -23,6 +23,10 @@ FRIGATE_URL = os.getenv("FRIGATE_URL", "http://frigate:5000").rstrip("/")
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 
+# TV Samsung que abre a câmera quando chega alguém (app instalado conforme tv/). Vazio = não usa TV.
+TV_IP = os.getenv("TV_IP", "")
+TV_APP = "CamPip0001.CameraPip"
+
 # ---------- Nomes no Frigate (precisam bater com frigate/config/config.yml) ----------
 CAMERA = os.getenv("CAMERA", "frente")
 ZONA_PESSOA = os.getenv("ZONA_PESSOA", "portao")
