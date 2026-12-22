@@ -3,6 +3,7 @@ num JSON e serve o painel (index.html). Abrir: ferramentas/widget/abrir_widget.p
 Requer: pip install psutil
 """
 import csv
+import ctypes
 import json
 import subprocess
 import threading
@@ -24,16 +25,19 @@ GRUPOS = {
     "Docker / WSL": ("vmmem", "com.docker", "docker desktop", "wslservice", "wslhost", "wsl"),
     "VS Code": ("code",),
     "Chrome": ("chrome",),
+    "Apps web (WebView2)": ("msedgewebview2",),  # antes de Edge: é o motor do WhatsApp e outros apps, não o navegador
     "Edge": ("msedge",),
     "CS2 / Steam": ("cs2", "steam"),
     "Discord": ("discord",),
     "Claude": ("claude",),
     "Spotify": ("spotify",),
     "Telegram": ("telegram",),
+    "Serviços Windows": ("svchost",),
+    "RAM compactada": ("memcompression", "memory compression"),
 }
 
 estado: dict = {}
-_lentos: dict = {}  # pid -> (cpu, ram, quando reler)
+_lentos: dict = {}  # pid -> (cpu, quando reler)
 _lidos: set = set()
 _trava = threading.Lock()
 
@@ -50,20 +54,41 @@ def rodar(*cmd: str) -> str:
         return ""
 
 
-def ler_processo(proc) -> tuple[float, float]:
-    """(cpu %, ram GB). Nos processos protegidos (svchost, vmmem...) o Windows nega a consulta rápida e o psutil
+def ram_privada() -> dict[int, int]:
+    """{pid: bytes de RAM só daquele processo}. O rss do psutil inclui páginas compartilhadas, que se repetem em cada
+    processo e inflavam a soma dos grupos. Uma única consulta ao Windows traz todos, inclusive os protegidos."""
+    tam = ctypes.c_ulong(1 << 20)
+    while True:
+        buf = ctypes.create_string_buffer(tam.value)
+        status = ctypes.windll.ntdll.NtQuerySystemInformation(5, buf, len(buf), ctypes.byref(tam)) & 0xFFFFFFFF
+        if status != 0xC0000004:  # buffer pequeno: repete com folga
+            break
+        tam.value += 1 << 16
+    if status:
+        raise OSError(f"NtQuerySystemInformation: {status:#x}")
+    # SYSTEM_PROCESS_INFORMATION (64 bits): próximo +0, WorkingSetPrivateSize +8, pid +80
+    lido, pos = {}, 0
+    while True:
+        prox = int.from_bytes(buf[pos:pos + 4], "little")
+        lido[int.from_bytes(buf[pos + 80:pos + 88], "little")] = int.from_bytes(buf[pos + 8:pos + 16], "little")
+        if not prox:
+            return lido
+        pos += prox
+
+
+def ler_cpu(proc) -> float:
+    """CPU %. Nos processos protegidos (svchost, vmmem...) o Windows nega a consulta rápida e o psutil
     varre o sistema inteiro (~6 ms cada; eram ~200, 2,6 s de CPU por rodada). Esses ficam em cache por 30 s."""
     agora = time.monotonic()
-    if proc.pid in _lentos and agora < _lentos[proc.pid][2]:
-        return _lentos[proc.pid][:2]
+    if proc.pid in _lentos and agora < _lentos[proc.pid][1]:
+        return _lentos[proc.pid][0]
     primeira = proc.pid not in _lidos  # a 1ª leitura de CPU é sempre 0: não guardar
     _lidos.add(proc.pid)
     t0 = time.perf_counter()
-    with proc.oneshot():
-        cpu, ram = proc.cpu_percent(None), proc.memory_info().rss / 2**30
+    cpu = proc.cpu_percent(None)
     if not primeira and (time.perf_counter() - t0) * 1000 > LENTO_MS:
-        _lentos[proc.pid] = (cpu, ram, agora + ESPERA_LENTO)
-    return cpu, ram
+        _lentos[proc.pid] = (cpu, agora + ESPERA_LENTO)
+    return cpu
 
 
 def coletar_rapido(processos: dict):
@@ -71,6 +96,7 @@ def coletar_rapido(processos: dict):
     nucleos = psutil.cpu_count()
     uso: dict[str, dict] = {}
     vivos = set()
+    privada = ram_privada()
     for p in psutil.process_iter(["name"]):
         if p.pid == 0:  # "System Idle Process": o % dele é CPU livre, não uso
             continue
@@ -79,9 +105,8 @@ def coletar_rapido(processos: dict):
         try:
             g = grupo(proc.info.get("name") or p.name())
             item = uso.setdefault(g, {"grupo": g, "cpu": 0.0, "ram": 0.0})
-            cpu, ram_gb = ler_processo(proc)
-            item["cpu"] += cpu / nucleos
-            item["ram"] += ram_gb
+            item["ram"] += privada.get(p.pid, 0) / 2**30
+            item["cpu"] += ler_cpu(proc) / nucleos
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
     for pid in set(processos) - vivos:
